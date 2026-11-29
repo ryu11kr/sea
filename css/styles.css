@@ -576,6 +576,51 @@ body.sea-link-share-page .sea-wrap {
   display: none !important;
 }
 
+.detail-walk-route-caption {
+  margin: 0 0 0.55rem;
+  padding: 0.65rem 0.8rem;
+  font-size: clamp(1.05rem, 3.9vw, 1.18rem);
+  font-weight: 700;
+  line-height: 1.48;
+  color: var(--brand-deep);
+  background: color-mix(in srgb, var(--brand) 10%, var(--bg-raised));
+  border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--line));
+  border-radius: 0.75rem;
+}
+
+.detail-walk-route-caption--muted {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.detail-walk-route-caption--foot {
+  border-color: color-mix(in srgb, #1a8a4a 45%, var(--line));
+  background: color-mix(in srgb, #1a8a4a 10%, var(--bg-raised));
+}
+
+.detail-walk-route-kakao {
+  width: 100%;
+  margin: 0 0 0.55rem;
+  text-align: center;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.detail-parking-item--active {
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 18%, transparent);
+}
+
+.detail-parking-walk-btn {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-top: 0.15rem;
+}
+
+.detail-parking-walk-btn:disabled {
+  opacity: 0.65;
+}
+
 .detail-map-head {
   display: flex;
   flex-wrap: wrap;

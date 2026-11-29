@@ -310,9 +310,20 @@
         <div class="detail-map-head">
           <p class="detail-map-label">저장된 포인트 위치</p>
           <button type="button" id="btn-detail-map-recenter" class="map-recenter-btn map-recenter-btn--inline">
-            저장된 위치로
+            지도 다시 맞추기
           </button>
         </div>
+        <p id="detail-walk-route-caption" class="detail-walk-route-caption" hidden role="status"></p>
+        <a
+          id="detail-walk-route-kakao"
+          class="detail-walk-route-kakao big-btn ghost"
+          href="#"
+          target="_blank"
+          rel="noopener noreferrer"
+          hidden
+        >
+          카카오맵 출·도착 길찾기 (앱에서 도보 선택)
+        </a>
         <div
           id="detail-map-container"
           class="map-container detail-map"
@@ -373,12 +384,12 @@
               </a>
             </div>
             <div id="detail-parking-nearby" class="detail-parking-nearby" hidden>
-              <p class="detail-parking-nearby-title">포인트 근처 주차장</p>
+              <p class="detail-parking-nearby-title">포인트 500m 안 주차장</p>
               <p id="detail-parking-nearby-status" class="detail-parking-nearby-status" role="status"></p>
               <ul id="detail-parking-nearby-list" class="detail-parking-nearby-list"></ul>
               <p class="detail-parking-nearby-hint">
-                주차가 필요하면 목록에서 <strong>주차장 카카오맵</strong> 또는 <strong>주차장 T map</strong>으로
-                주차장까지 안내를 받을 수 있습니다.
+                차는 목록의 <strong>주차장 네비</strong>로, 이후 도보는 <strong>도보 경로 지도에 보기</strong>로
+                위 지도에서 확인합니다. (갯바위 등은 지도에 길이 없을 수 있어 직선·대략 표시될 수 있습니다.)
               </p>
             </div>
           </div>

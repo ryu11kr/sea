@@ -19,6 +19,25 @@ function haversineM(lat1, lon1, lat2, lon2) {
 }
 
 /**
+ * @param {Record<string, unknown>} d
+ * @param {string} fallbackTitle
+ */
+function docToParking(d, fallbackTitle) {
+  const plat = Number(d.y);
+  const plon = Number(d.x);
+  if (!Number.isFinite(plat) || !Number.isFinite(plon)) return null;
+  const addr = String(d.road_address_name || d.address_name || "").trim();
+  const title = String(d.place_name || fallbackTitle || "주차장").trim() || "주차장";
+  return {
+    id: String(d.id || `${plon},${plat}`),
+    title,
+    address: addr || title,
+    lat: plat,
+    lon: plon,
+  };
+}
+
+/**
  * @param {string} kakaoKey
  * @param {number} lat
  * @param {number} lon
@@ -27,28 +46,39 @@ function haversineM(lat1, lon1, lat2, lon2) {
 async function kakaoParkingSearch(kakaoKey, lat, lon, radiusM) {
   const headers = { Authorization: `KakaoAK ${kakaoKey}` };
   const radius = Math.min(Math.max(Math.round(radiusM), 500), 20000);
-  const queries = ["주차장", "공영주차장"];
   /** @type {Map<string, { title: string, address: string, lat: number, lon: number }>} */
   const byId = new Map();
 
-  for (const q of queries) {
-    const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(q)}&x=${lon}&y=${lat}&radius=${radius}&sort=distance&size=15`;
-    const res = await fetch(url, { headers });
+  const push = (row) => {
+    if (!row) return;
+    const key = row.id || `${row.lon},${row.lat}`;
+    if (!byId.has(key)) byId.set(key, row);
+  };
+
+  const keywordUrl = (q) =>
+    `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(q)}&x=${lon}&y=${lat}&radius=${radius}&sort=distance&size=15`;
+  const categoryUrl = `https://dapi.kakao.com/v2/local/search/category.json?category_group_code=PK7&x=${lon}&y=${lat}&radius=${radius}&sort=distance&size=15`;
+
+  const [catRes, ...kwRes] = await Promise.all([
+    fetch(categoryUrl, { headers }),
+    fetch(keywordUrl("주차장"), { headers }),
+    fetch(keywordUrl("공영주차장"), { headers }),
+  ]);
+
+  if (catRes.ok) {
+    const data = await catRes.json();
+    for (const d of data.documents || []) {
+      const row = docToParking(d, "주차장");
+      if (row) push(row);
+    }
+  }
+
+  for (const res of kwRes) {
     if (!res.ok) continue;
     const data = await res.json();
     for (const d of data.documents || []) {
-      const id = String(d.id || `${d.x},${d.y}`);
-      if (byId.has(id)) continue;
-      const plat = Number(d.y);
-      const plon = Number(d.x);
-      if (!Number.isFinite(plat) || !Number.isFinite(plon)) continue;
-      const addr = String(d.road_address_name || d.address_name || "").trim();
-      byId.set(id, {
-        title: String(d.place_name || q).trim() || q,
-        address: addr || String(d.place_name || "").trim(),
-        lat: plat,
-        lon: plon,
-      });
+      const row = docToParking(d, "주차장");
+      if (row) push(row);
     }
   }
 
@@ -68,7 +98,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const radiusM = Number(req.query.radius) || 6000;
+  const radiusM = Number(req.query.radius) || 500;
   const limit = Math.min(Math.max(Number(req.query.limit) || 5, 1), 8);
   const kakaoKey = (process.env.KAKAO_REST_KEY || "").trim();
 
@@ -89,7 +119,7 @@ export default async function handler(req, res) {
         const walkMin = Math.max(1, Math.ceil(distanceM / 70));
         return { ...p, distanceM, walkMin };
       })
-      .filter((p) => p.distanceM <= radiusM + 500)
+      .filter((p) => p.distanceM <= radiusM)
       .sort((a, b) => a.distanceM - b.distanceM)
       .slice(0, limit);
 

@@ -36,6 +36,12 @@ let map = null;
 let detailMap = null;
 /** @type {L.Marker | null} */
 let detailMapMarker = null;
+/** @type {L.Polyline | null} */
+let detailWalkRouteLine = null;
+/** @type {L.CircleMarker | null} */
+let detailWalkParkingDot = null;
+/** @type {[[number, number], [number, number]] | null} */
+let detailWalkFitBounds = null;
 let navParkingLoadGen = 0;
 /** @type {string | null} */
 let editPointId = null;
@@ -325,6 +331,29 @@ function kakaoMapHref(target) {
   return `https://map.kakao.com/link/to/${name},${target.lat},${target.lon}`;
 }
 
+/**
+ * @param {{ lat: number, lon: number, label: string }} from
+ * @param {{ lat: number, lon: number, label: string }} to
+ */
+function kakaoMapRoadRouteHref(from, to) {
+  const s = encodeURIComponent(navTargetLabel(from));
+  const e = encodeURIComponent(navTargetLabel(to));
+  return `https://map.kakao.com/link/road/${s},${from.lat},${from.lon}/${e},${to.lat},${to.lon}`;
+}
+
+/**
+ * @param {{ lat: number, lon: number }} parking
+ */
+function parkingListItemKey(parking) {
+  return `${Number(parking.lat).toFixed(5)},${Number(parking.lon).toFixed(5)}`;
+}
+
+function clearParkingListActiveState() {
+  document.querySelectorAll(".detail-parking-item--active").forEach((el) => {
+    el.classList.remove("detail-parking-item--active");
+  });
+}
+
 /** @param {SeaPoint} point */
 function renderDetailNav(point) {
   const target = pointNavTarget(point);
@@ -349,7 +378,7 @@ async function loadNearbyParkingLots(point) {
     const qs = new URLSearchParams({
       lat: String(point.lat),
       lon: String(point.lon),
-      radius: "6000",
+      radius: "500",
       limit: "5",
     });
     const res = await fetch(`/api/parking?${qs}`);
@@ -360,15 +389,16 @@ async function loadNearbyParkingLots(point) {
     if (!results.length) {
       status.textContent =
         data.hint ||
-        "근처 주차장을 찾지 못했습니다. 지도에 닿는 도로 끝이나 아는 공영주차장을 직접 검색해 주세요.";
+        "500m 안에 검색되는 주차장이 없습니다. 가까운 공터·도로 끝은 포인트 가는길 네비로 확인해 주세요.";
       return;
     }
 
-    status.textContent = "아래 주차장까지 네비를 띄운 뒤, 위 버튼으로 포인트까지 도보 이동을 생각해 주세요.";
+    status.textContent = "차는 주차장 네비로, 도보는 «도보 경로 지도에 보기»로 확인하세요.";
     list.replaceChildren(
       ...results.map((item) => {
         const li = document.createElement("li");
         li.className = "detail-parking-item";
+        li.dataset.parkingKey = parkingListItemKey(item);
         const title = document.createElement("p");
         title.className = "detail-parking-item-title";
         title.textContent = item.title || "주차장";
@@ -408,7 +438,17 @@ async function loadNearbyParkingLots(point) {
         tmapBtn.textContent = "주차장 T map";
         tmapBtn.addEventListener("click", () => openTmapNavigation(parkingTarget));
 
-        actions.append(kakaoBtn, tmapBtn);
+        const walkBtn = document.createElement("button");
+        walkBtn.type = "button";
+        walkBtn.className = "big-btn ghost detail-parking-walk-btn";
+        walkBtn.textContent = "도보 경로 지도에 보기";
+        walkBtn.addEventListener("click", () => {
+          showWalkRouteFromParking(point, item, { walkBtn, listItem: li }).catch(() => {
+            setStatus("도보 경로를 불러오지 못했습니다.");
+          });
+        });
+
+        actions.append(kakaoBtn, tmapBtn, walkBtn);
 
         li.append(title, meta, actions);
         return li;
@@ -417,6 +457,158 @@ async function loadNearbyParkingLots(point) {
   } catch {
     if (gen !== navParkingLoadGen) return;
     status.textContent = "주차장 검색에 실패했습니다. 잠시 후 다시 열어 주세요.";
+  }
+}
+
+/**
+ * @param {number} sec
+ */
+function formatWalkDuration(sec) {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return "1분 미만";
+  const min = Math.ceil(s / 60);
+  if (min < 60) return `약 ${min}분`;
+  return `약 ${Math.floor(min / 60)}시간 ${min % 60}분`;
+}
+
+function clearDetailWalkRouteOverlay() {
+  detailWalkParkingDot?.remove();
+  detailWalkRouteLine?.remove();
+  detailWalkParkingDot = null;
+  detailWalkRouteLine = null;
+  detailWalkFitBounds = null;
+  clearParkingListActiveState();
+  const cap = $("#detail-walk-route-caption");
+  if (cap) {
+    cap.hidden = true;
+    cap.textContent = "";
+    cap.classList.remove("detail-walk-route-caption--muted", "detail-walk-route-caption--foot");
+  }
+  const kakaoWalk = $("#detail-walk-route-kakao");
+  if (kakaoWalk) {
+    kakaoWalk.hidden = true;
+    kakaoWalk.href = "#";
+  }
+  const mapLabel = $(".detail-map-label");
+  if (mapLabel) mapLabel.textContent = "저장된 포인트 위치";
+}
+
+/**
+ * @param {SeaPoint} point
+ * @param {{ title?: string, lat: number, lon: number }} parking
+ * @param {{ walkBtn?: HTMLButtonElement, listItem?: HTMLElement }} [ui]
+ */
+async function showWalkRouteFromParking(point, parking, ui = {}) {
+  const { walkBtn, listItem } = ui;
+  const cap = $("#detail-walk-route-caption");
+  const prevWalkLabel = walkBtn?.textContent;
+  walkBtn?.setAttribute("disabled", "");
+  walkBtn?.setAttribute("aria-busy", "true");
+  if (walkBtn) walkBtn.textContent = "경로 불러오는 중…";
+  if (cap) {
+    cap.hidden = false;
+    cap.textContent = "도보 경로를 불러오는 중…";
+    cap.classList.add("detail-walk-route-caption--muted");
+    cap.classList.remove("detail-walk-route-caption--foot");
+  }
+
+  try {
+    const qs = new URLSearchParams({
+      fromLat: String(parking.lat),
+      fromLon: String(parking.lon),
+      toLat: String(point.lat),
+      toLon: String(point.lon),
+    });
+    const res = await fetch(`/api/walk-route?${qs}`);
+    const data = await res.json().catch(() => ({}));
+    const line = Array.isArray(data.line) ? data.line : [];
+    if (!line.length) {
+      if (cap) cap.textContent = "도보 경로를 표시할 수 없습니다.";
+      return;
+    }
+
+    if (!detailMap) {
+      initDetailMap(point);
+    } else {
+      clearDetailWalkRouteOverlay();
+    }
+
+    const isStraight = data.mode === "straight" || data.provider === "fallback";
+    const distM =
+      Number(data.distanceM) || Math.round(haversineMeters(parking.lat, parking.lon, point.lat, point.lon));
+    const dur = formatWalkDuration(Number(data.durationS) || Math.ceil(distM / 1.2));
+    const bearing = String(data.bearing || "").trim();
+
+    const parkingName = String(parking.title || "주차장").trim();
+    let capText = `「${parkingName}」→ 포인트 도보 ${distM}m · ${dur}`;
+    if (bearing) capText += ` · 대략 ${bearing}쪽`;
+    if (isStraight) {
+      capText += " (짧은 점선=직선·대략)";
+    } else {
+      capText += " (초록 실선=보도·길)";
+    }
+    const hint = String(data.hint || "").trim();
+    if (hint) capText += ` ${hint}`;
+
+    if (cap) {
+      cap.textContent = capText;
+      cap.hidden = false;
+      cap.classList.toggle("detail-walk-route-caption--muted", isStraight);
+      cap.classList.toggle("detail-walk-route-caption--foot", !isStraight);
+    }
+
+    const fromTarget = { lat: parking.lat, lon: parking.lon, label: parkingName };
+    const toTarget = pointNavTarget(point);
+    const kakaoWalk = $("#detail-walk-route-kakao");
+    if (kakaoWalk) {
+      kakaoWalk.href = kakaoMapRoadRouteHref(fromTarget, toTarget);
+      kakaoWalk.hidden = false;
+    }
+
+    clearParkingListActiveState();
+    listItem?.classList.add("detail-parking-item--active");
+
+    const mapLabel = $(".detail-map-label");
+    if (mapLabel) mapLabel.textContent = "주차 → 포인트 도보 경로";
+
+    detailWalkParkingDot = L.circleMarker([parking.lat, parking.lon], {
+      radius: 9,
+      color: "#1d6fb8",
+      weight: 2,
+      fillColor: "#4da3ff",
+      fillOpacity: 0.95,
+    }).addTo(detailMap);
+    detailWalkParkingDot.bindPopup(`주차 · ${escapeHtml(parkingName)}`);
+
+    const style = isStraight
+      ? { color: "#c45c26", weight: 4, opacity: 0.85, dashArray: "8, 10" }
+      : { color: "#1a8a4a", weight: 5, opacity: 0.9 };
+
+    detailWalkRouteLine = L.polyline(line, style).addTo(detailMap);
+
+    try {
+      const bounds = L.latLngBounds(line);
+      bounds.extend([point.lat, point.lon]);
+      bounds.extend([parking.lat, parking.lon]);
+      detailWalkFitBounds = [
+        [bounds.getSouth(), bounds.getWest()],
+        [bounds.getNorth(), bounds.getEast()],
+      ];
+      detailMap.fitBounds(bounds.pad(0.15), { maxZoom: 17 });
+    } catch {
+      detailWalkFitBounds = null;
+      detailMap.setView([point.lat, point.lon], 16);
+    }
+
+    requestAnimationFrame(() => {
+      detailMap?.invalidateSize();
+      $("#detail-map-container")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      cap?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  } finally {
+    walkBtn?.removeAttribute("disabled");
+    walkBtn?.removeAttribute("aria-busy");
+    if (walkBtn && prevWalkLabel) walkBtn.textContent = prevWalkLabel;
   }
 }
 
@@ -854,6 +1046,15 @@ function recenterMapToSaved() {
 function recenterDetailMapToPoint() {
   const point = getDetailPoint();
   if (!point || !detailMap) return;
+  if (detailWalkFitBounds) {
+    try {
+      const b = L.latLngBounds(detailWalkFitBounds);
+      detailMap.fitBounds(b.pad(0.12), { maxZoom: 17 });
+      return;
+    } catch {
+      /* fall through */
+    }
+  }
   detailMap.setView([point.lat, point.lon], 15);
   detailMapMarker?.setLatLng([point.lat, point.lon]);
   detailMapMarker?.openPopup();
@@ -917,6 +1118,7 @@ function destroyMap() {
 }
 
 function destroyDetailMap() {
+  clearDetailWalkRouteOverlay();
   if (detailMap) {
     detailMap.remove();
     detailMap = null;
@@ -932,6 +1134,7 @@ function destroyAllMaps() {
 function initDetailMap(point) {
   const el = $("#detail-map-container");
   if (!el) return;
+  clearDetailWalkRouteOverlay();
   destroyDetailMap();
   detailMap = L.map(el, {
     zoomControl: true,
