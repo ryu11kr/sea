@@ -919,15 +919,6 @@ function selectMapSearchResult(r) {
   else refreshCenterAddress();
 }
 
-function mapSearchSortByDistance(results) {
-  if (!Number.isFinite(mapCenter.lat) || !Number.isFinite(mapCenter.lon)) return results;
-  return [...results].sort((a, b) => {
-    const da = haversineKmClient(mapCenter.lat, mapCenter.lon, a.lat, a.lon);
-    const db = haversineKmClient(mapCenter.lat, mapCenter.lon, b.lat, b.lon);
-    return da - db;
-  });
-}
-
 function resolveMapSearchOrigin() {
   return new Promise((resolve) => {
     if (!navigator.geolocation) {
@@ -951,7 +942,7 @@ function renderMapSearchResults(results) {
   const resultsEl = $("#map-search-results");
   if (!resultsEl) return;
   const usedKeys = new Set();
-  const ordered = mapSearchSortByDistance(results);
+  const ordered = results;
   resultsEl.replaceChildren(
     ...ordered.map((r) => {
       const primary = mapSearchPrimaryLine(r);
@@ -1409,15 +1400,14 @@ function rankClientGeocodeResults(list, q, origin) {
     origin && Number.isFinite(origin.lat) && Number.isFinite(origin.lon);
   return uniq
     .sort((a, b) => {
-      if (hasOrigin) {
+      const sa = score(a);
+      const sb = score(b);
+      if (hasOrigin && Math.abs(sa - sb) < 30) {
         const da = haversineKmClient(origin.lat, origin.lon, a.lat, a.lon);
         const db = haversineKmClient(origin.lat, origin.lon, b.lat, b.lon);
-        const bothPlace = a.kind === "place" && b.kind === "place";
-        if (bothPlace || Math.abs(da - db) > 0.05) {
-          if (da !== db) return da - db;
-        }
+        if (da !== db) return da - db;
       }
-      return score(b) - score(a);
+      return sb - sa;
     })
     .slice(0, 30);
 }
