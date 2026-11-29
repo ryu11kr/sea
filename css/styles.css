@@ -629,25 +629,6 @@ body.sea-link-share-page .sea-wrap {
   box-sizing: border-box;
 }
 
-.detail-nav-walk {
-  margin: 0 0 0.75rem;
-  padding: 0.65rem 0.85rem;
-  font-size: clamp(1.12rem, 4.2vw, 1.28rem);
-  font-weight: 800;
-  line-height: 1.45;
-  color: var(--brand-deep);
-  background: color-mix(in srgb, var(--brand) 12%, var(--bg-raised));
-  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line));
-  border-radius: 0.75rem;
-}
-
-.detail-nav-parking-saved {
-  margin: 0 0 0.65rem;
-  font-size: 1.05rem;
-  line-height: 1.5;
-  color: var(--text);
-}
-
 .detail-parking-nearby {
   margin-top: 1rem;
   padding-top: 0.85rem;
@@ -704,20 +685,29 @@ body.sea-link-share-page .sea-wrap {
 }
 
 .detail-parking-item-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 0.4rem;
 }
 
 .detail-parking-item-actions .big-btn {
-  flex: 1 1 8.5rem;
   min-height: 2.65rem;
-  font-size: 1rem;
-  padding: 0.45rem 0.55rem;
+  font-size: 0.96rem;
+  padding: 0.45rem 0.4rem;
+  text-decoration: none;
+  text-align: center;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.detail-map-marker-parking {
-  filter: hue-rotate(200deg) saturate(1.2);
+body.sea-pc .detail-parking-item-tmap {
+  display: none !important;
+}
+
+body.sea-pc .detail-parking-item-actions {
+  grid-template-columns: 1fr;
 }
 
 /* PC(데스크톱 브라우저): 상세 뷰 — T map 길찾기 숨김 */

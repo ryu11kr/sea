@@ -80,14 +80,6 @@ export function buildSharedSpotUrl(point, baseHref) {
   q.set("n", String(point.name || "포인트"));
   const addr = String(point.address || "").trim();
   if (addr) q.set("a", addr);
-  const plat = Number(point.parkingLat);
-  const plon = Number(point.parkingLon);
-  if (Number.isFinite(plat) && Number.isFinite(plon)) {
-    q.set("pkLat", String(plat.toFixed(5)));
-    q.set("pkLon", String(plon.toFixed(5)));
-    const pkLabel = String(point.parkingLabel || "").trim();
-    if (pkLabel) q.set("pk", pkLabel.slice(0, 80));
-  }
   u.hash = `/spot?${q.toString()}`;
   return u.href;
 }
@@ -100,11 +92,7 @@ export function spotPointFromParams(params) {
   const address = (params.get("a") || "").trim();
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-  const pkLat = Number(params.get("pkLat"));
-  const pkLon = Number(params.get("pkLon"));
-  const pkLabel = (params.get("pk") || "").trim();
-  /** @type {Record<string, unknown>} */
-  const spot = {
+  return {
     id: `shared-${lat.toFixed(5)}-${lon.toFixed(5)}`,
     name,
     lat,
@@ -113,10 +101,4 @@ export function spotPointFromParams(params) {
     updatedAt: "",
     _ephemeral: true,
   };
-  if (Number.isFinite(pkLat) && Number.isFinite(pkLon)) {
-    spot.parkingLat = pkLat;
-    spot.parkingLon = pkLon;
-    if (pkLabel) spot.parkingLabel = pkLabel;
-  }
-  return spot;
 }
