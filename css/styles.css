@@ -323,6 +323,24 @@ body.sea-link-share-page .sea-wrap {
 .map-search-input {
   flex: 1;
   min-width: 0;
+  padding-right: 2.65rem;
+}
+
+/* 검색창 X(지우기) — 터치하기 쉽게 */
+.map-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1.65rem;
+  height: 1.65rem;
+  margin-right: 0.1rem;
+  cursor: pointer;
+  background: center / 1.35rem no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2394a3b8'/%3E%3Cpath stroke='%23fff' stroke-width='2.2' stroke-linecap='round' d='M8.2 8.2l7.6 7.6M15.8 8.2l-7.6 7.6'/%3E%3C/svg%3E");
+}
+
+.map-search-input::-ms-clear {
+  width: 1.65rem;
+  height: 1.65rem;
 }
 
 .map-search-btn {
@@ -699,8 +717,8 @@ body.sea-pc #detail-nav-tmap {
 
 .tide-ref-cap {
   margin: 0 0 0.55rem;
-  font-size: 0.98rem;
-  line-height: 1.5;
+  font-size: clamp(1.05rem, 4vw, 1.18rem);
+  line-height: 1.55;
   color: var(--muted);
   font-weight: 600;
 }
@@ -708,16 +726,29 @@ body.sea-pc #detail-nav-tmap {
 .tide-ref-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: clamp(0.92rem, 3.5vw, 1.02rem);
+  table-layout: fixed;
+  font-size: clamp(1.08rem, 4.2vw, 1.22rem);
 }
 
 .tide-ref-table th,
 .tide-ref-table td {
-  padding: 0.4rem 0.35rem;
+  padding: 0.55rem 0.4rem;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: middle;
-  line-height: 1.4;
+  line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.tide-ref-table th:nth-child(1),
+.tide-ref-table td:nth-child(1) {
+  width: 44%;
+}
+
+.tide-ref-table th:nth-child(2),
+.tide-ref-table td:nth-child(2) {
+  width: 56%;
 }
 
 .tide-ref-table th {
@@ -778,9 +809,9 @@ body.sea-pc #detail-nav-tmap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 1.85rem;
-  padding: 0.2rem 0.5rem;
-  font-size: 1.08em;
+  min-width: 2rem;
+  padding: 0.22rem 0.55rem;
+  font-size: 1.12em;
   font-weight: 900;
   line-height: 1.2;
   color: #fff;
@@ -801,8 +832,8 @@ body.sea-pc #detail-nav-tmap {
 .tide-ref-badge {
   display: inline-block;
   margin-right: 0.35rem;
-  padding: 0.15rem 0.45rem;
-  font-size: 0.82em;
+  padding: 0.18rem 0.5rem;
+  font-size: clamp(0.95rem, 3.6vw, 1.05rem);
   font-weight: 800;
   color: #fff;
   background: var(--brand-dark);

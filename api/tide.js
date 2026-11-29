@@ -5,6 +5,65 @@ const DATA_GO_SURVEY =
 const DATA_GO_HL =
   "https://apis.data.go.kr/1192136/tideFcstHghLw/GetTideFcstHghLwApiService";
 
+/**
+ * @param {string} serviceKey
+ * @param {{ code: string, name: string }} station
+ * @param {number} distanceKm
+ * @param {string} date YYYYMMDD
+ */
+async function loadTideDayPayload(serviceKey, station, distanceKm, date) {
+  const base = { station, distanceKm, date, configured: true };
+
+  const hl = await fetchDataGoHighLow(serviceKey, station.code, date);
+  if (hl.items.length) {
+    return {
+      ...base,
+      items: sanitizeTideItems(hl.items, { fromHl: true }),
+      source: "data.go.kr/tideFcstHghLw"
+    };
+  }
+
+  const survey = await fetchDataGoSurvey(serviceKey, station.code, date);
+  if (survey.items.length) {
+    const hlHint =
+      hl.items.length === 0 && (hl.resultCode || hl.apiMessage || hl.rowCount)
+        ? {
+            hlFallback: {
+              code: hl.resultCode || null,
+              message: hl.apiMessage || null,
+              rowCount: hl.rowCount ?? 0,
+              sampleKeys: hl.sampleKeys || []
+            }
+          }
+        : {};
+    return {
+      ...base,
+      items: sanitizeTideItems(survey.items),
+      source: "data.go.kr/surveyTideLevel",
+      ...hlHint
+    };
+  }
+
+  const detail = {
+    surveyCode: survey.resultCode,
+    surveyMsg: survey.apiMessage,
+    surveyRows: survey.rowCount,
+    hlCode: hl.resultCode,
+    hlMsg: hl.apiMessage,
+    sampleKeys: survey.sampleKeys
+  };
+
+  const userMsg = buildUserMessage(detail);
+
+  return {
+    ...base,
+    items: [],
+    error: survey.rowCount > 0 ? "parse_failed" : "upstream_failed",
+    message: userMsg,
+    publicData: detail
+  };
+}
+
 export default async function handler(req, res) {
   if (req.method !== "GET") {
     res.status(405).json({ error: "method_not_allowed" });
@@ -14,9 +73,10 @@ export default async function handler(req, res) {
   const lat = Number(req.query.lat);
   const lon = Number(req.query.lon);
   const date = String(req.query.date || "").replace(/-/g, "");
+  const datesParam = String(req.query.dates || "").trim();
 
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || date.length !== 8) {
-    res.status(400).json({ error: "invalid_params", need: "lat, lon, date(YYYYMMDD)" });
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    res.status(400).json({ error: "invalid_params", need: "lat, lon" });
     return;
   }
 
@@ -24,6 +84,53 @@ export default async function handler(req, res) {
     process.env.KHOA_SERVICE_KEY || process.env.DATA_GO_KR_SERVICE_KEY || ""
   );
   const { station, distanceKm } = nearestTideStation(lat, lon);
+
+  if (datesParam) {
+    const dateList = datesParam
+      .split(",")
+      .map((d) => String(d).trim().replace(/-/g, ""))
+      .filter((d) => d.length === 8)
+      .slice(0, 5);
+    if (!dateList.length) {
+      res.status(400).json({ error: "invalid_params", need: "dates(YYYYMMDD,...)" });
+      return;
+    }
+    if (!serviceKey) {
+      res.status(200).json({
+        configured: false,
+        station,
+        distanceKm,
+        message: "KHOA_SERVICE_KEY 환경 변수를 Vercel에 설정하면 조석 예보를 불러옵니다.",
+        days: dateList.map((d) => ({
+          station,
+          distanceKm,
+          date: d,
+          configured: false,
+          items: []
+        }))
+      });
+      return;
+    }
+    try {
+      const days = await Promise.all(
+        dateList.map((d) => loadTideDayPayload(serviceKey, station, distanceKm, d))
+      );
+      res.status(200).json({ configured: true, station, distanceKm, days });
+    } catch (err) {
+      res.status(502).json({
+        error: "fetch_failed",
+        message: String(err?.message || err),
+        station,
+        configured: true
+      });
+    }
+    return;
+  }
+
+  if (date.length !== 8) {
+    res.status(400).json({ error: "invalid_params", need: "lat, lon, date(YYYYMMDD)" });
+    return;
+  }
 
   if (!serviceKey) {
     res.status(200).json({
@@ -36,59 +143,9 @@ export default async function handler(req, res) {
     return;
   }
 
-  const base = { station, distanceKm, date, configured: true };
-
   try {
-    const hl = await fetchDataGoHighLow(serviceKey, station.code, date);
-    if (hl.items.length) {
-      res.status(200).json({
-        ...base,
-        items: sanitizeTideItems(hl.items, { fromHl: true }),
-        source: "data.go.kr/tideFcstHghLw"
-      });
-      return;
-    }
-
-    const survey = await fetchDataGoSurvey(serviceKey, station.code, date);
-    if (survey.items.length) {
-      const hlHint =
-        hl.items.length === 0 && (hl.resultCode || hl.apiMessage || hl.rowCount)
-          ? {
-              hlFallback: {
-                code: hl.resultCode || null,
-                message: hl.apiMessage || null,
-                rowCount: hl.rowCount ?? 0,
-                sampleKeys: hl.sampleKeys || []
-              }
-            }
-          : {};
-      res.status(200).json({
-        ...base,
-        items: sanitizeTideItems(survey.items),
-        source: "data.go.kr/surveyTideLevel",
-        ...hlHint
-      });
-      return;
-    }
-
-    const detail = {
-      surveyCode: survey.resultCode,
-      surveyMsg: survey.apiMessage,
-      surveyRows: survey.rowCount,
-      hlCode: hl.resultCode,
-      hlMsg: hl.apiMessage,
-      sampleKeys: survey.sampleKeys
-    };
-
-    const userMsg = buildUserMessage(detail);
-
-    res.status(200).json({
-      ...base,
-      items: [],
-      error: survey.rowCount > 0 ? "parse_failed" : "upstream_failed",
-      message: userMsg,
-      publicData: detail
-    });
+    const payload = await loadTideDayPayload(serviceKey, station, distanceKm, date);
+    res.status(200).json(payload);
   } catch (err) {
     res.status(502).json({
       error: "fetch_failed",

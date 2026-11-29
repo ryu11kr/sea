@@ -1133,10 +1133,10 @@ async function loadDetailData(point) {
   setStatus("물때·날씨 불러오는 중…");
   const tideDates = Array.from({ length: TIDE_FORECAST_DAYS }, (_, i) => addDays(new Date(), i));
   const [tideResults, weather] = await Promise.all([
-    Promise.all(
-      tideDates.map((d) =>
-        fetchTide(point.lat, point.lon, formatYmd(d)).catch(() => null)
-      )
+    fetchTideDays(
+      point.lat,
+      point.lon,
+      tideDates.map((d) => formatYmd(d))
     ),
     fetchWeather(point.lat, point.lon).catch(() => null),
   ]);
@@ -1486,6 +1486,26 @@ async function fetchTide(lat, lon, ymd) {
     /* ignore */
   }
   return { configured: false, items: [], message: "로컬 미리보기 — Vercel 배포 후 조석 API 사용" };
+}
+
+async function fetchTideDays(lat, lon, ymds) {
+  const dates = (ymds || []).filter(Boolean).slice(0, TIDE_FORECAST_DAYS);
+  if (!dates.length) return [];
+  const qs = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+    dates: dates.join(","),
+  });
+  try {
+    const res = await fetch(`/api/tide?${qs}`);
+    const data = await res.json().catch(() => null);
+    if (data?.days?.length) {
+      return dates.map((d, i) => data.days[i] ?? data.days.find((x) => x.date === d) ?? null);
+    }
+  } catch {
+    /* fallback */
+  }
+  return Promise.all(dates.map((ymd) => fetchTide(lat, lon, ymd).catch(() => null)));
 }
 
 async function fetchWeather(lat, lon) {
