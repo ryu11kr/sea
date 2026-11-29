@@ -332,16 +332,6 @@ function kakaoMapHref(target) {
 }
 
 /**
- * @param {{ lat: number, lon: number, label: string }} from
- * @param {{ lat: number, lon: number, label: string }} to
- */
-function kakaoMapRoadRouteHref(from, to) {
-  const s = encodeURIComponent(navTargetLabel(from));
-  const e = encodeURIComponent(navTargetLabel(to));
-  return `https://map.kakao.com/link/road/${s},${from.lat},${from.lon}/${e},${to.lat},${to.lon}`;
-}
-
-/**
  * @param {{ lat: number, lon: number }} parking
  */
 function parkingListItemKey(parking) {
@@ -460,17 +450,6 @@ async function loadNearbyParkingLots(point) {
   }
 }
 
-/**
- * @param {number} sec
- */
-function formatWalkDuration(sec) {
-  const s = Math.max(0, Math.round(sec));
-  if (s < 60) return "1분 미만";
-  const min = Math.ceil(s / 60);
-  if (min < 60) return `약 ${min}분`;
-  return `약 ${Math.floor(min / 60)}시간 ${min % 60}분`;
-}
-
 function clearDetailWalkRouteOverlay() {
   detailWalkParkingDot?.remove();
   detailWalkRouteLine?.remove();
@@ -478,17 +457,6 @@ function clearDetailWalkRouteOverlay() {
   detailWalkRouteLine = null;
   detailWalkFitBounds = null;
   clearParkingListActiveState();
-  const cap = $("#detail-walk-route-caption");
-  if (cap) {
-    cap.hidden = true;
-    cap.textContent = "";
-    cap.classList.remove("detail-walk-route-caption--muted", "detail-walk-route-caption--foot");
-  }
-  const kakaoWalk = $("#detail-walk-route-kakao");
-  if (kakaoWalk) {
-    kakaoWalk.hidden = true;
-    kakaoWalk.href = "#";
-  }
   const mapLabel = $(".detail-map-label");
   if (mapLabel) mapLabel.textContent = "저장된 포인트 위치";
 }
@@ -500,17 +468,10 @@ function clearDetailWalkRouteOverlay() {
  */
 async function showWalkRouteFromParking(point, parking, ui = {}) {
   const { walkBtn, listItem } = ui;
-  const cap = $("#detail-walk-route-caption");
   const prevWalkLabel = walkBtn?.textContent;
   walkBtn?.setAttribute("disabled", "");
   walkBtn?.setAttribute("aria-busy", "true");
   if (walkBtn) walkBtn.textContent = "경로 불러오는 중…";
-  if (cap) {
-    cap.hidden = false;
-    cap.textContent = "도보 경로를 불러오는 중…";
-    cap.classList.add("detail-walk-route-caption--muted");
-    cap.classList.remove("detail-walk-route-caption--foot");
-  }
 
   try {
     const qs = new URLSearchParams({
@@ -523,7 +484,7 @@ async function showWalkRouteFromParking(point, parking, ui = {}) {
     const data = await res.json().catch(() => ({}));
     const line = Array.isArray(data.line) ? data.line : [];
     if (!line.length) {
-      if (cap) cap.textContent = "도보 경로를 표시할 수 없습니다.";
+      setStatus("도보 경로를 표시할 수 없습니다.");
       return;
     }
 
@@ -534,36 +495,7 @@ async function showWalkRouteFromParking(point, parking, ui = {}) {
     }
 
     const isStraight = data.mode === "straight" || data.provider === "fallback";
-    const distM =
-      Number(data.distanceM) || Math.round(haversineMeters(parking.lat, parking.lon, point.lat, point.lon));
-    const dur = formatWalkDuration(Number(data.durationS) || Math.ceil(distM / 1.2));
-    const bearing = String(data.bearing || "").trim();
-
     const parkingName = String(parking.title || "주차장").trim();
-    let capText = `「${parkingName}」→ 포인트 도보 ${distM}m · ${dur}`;
-    if (bearing) capText += ` · 대략 ${bearing}쪽`;
-    if (isStraight) {
-      capText += " (짧은 점선=직선·대략)";
-    } else {
-      capText += " (초록 실선=보도·길)";
-    }
-    const hint = String(data.hint || "").trim();
-    if (hint) capText += ` ${hint}`;
-
-    if (cap) {
-      cap.textContent = capText;
-      cap.hidden = false;
-      cap.classList.toggle("detail-walk-route-caption--muted", isStraight);
-      cap.classList.toggle("detail-walk-route-caption--foot", !isStraight);
-    }
-
-    const fromTarget = { lat: parking.lat, lon: parking.lon, label: parkingName };
-    const toTarget = pointNavTarget(point);
-    const kakaoWalk = $("#detail-walk-route-kakao");
-    if (kakaoWalk) {
-      kakaoWalk.href = kakaoMapRoadRouteHref(fromTarget, toTarget);
-      kakaoWalk.hidden = false;
-    }
 
     clearParkingListActiveState();
     listItem?.classList.add("detail-parking-item--active");
@@ -603,7 +535,6 @@ async function showWalkRouteFromParking(point, parking, ui = {}) {
     requestAnimationFrame(() => {
       detailMap?.invalidateSize();
       $("#detail-map-container")?.scrollIntoView({ behavior: "smooth", block: "center" });
-      cap?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
   } finally {
     walkBtn?.removeAttribute("disabled");
