@@ -644,6 +644,34 @@ body.sea-link-share-page .sea-wrap {
   box-sizing: border-box;
 }
 
+.detail-nav-walk-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  margin: 0.75rem 0 0;
+  padding: 0.75rem 0.8rem;
+  font-size: clamp(1.02rem, 3.8vw, 1.12rem);
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.detail-nav-walk-icon {
+  flex: 0 0 auto;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.45rem;
+  object-fit: cover;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.detail-nav-walk-tip-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .detail-parking-nearby {
   margin-top: 1rem;
   padding-top: 0.85rem;

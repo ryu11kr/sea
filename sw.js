@@ -25,6 +25,7 @@ const APP_SHELL = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
+  "./icons/nav-walk-person.jpg",
   "./privacy.html",
   "./terms.html",
 ];
