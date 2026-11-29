@@ -39,8 +39,12 @@ let cloudSyncRuntime = null;
 /** @type {import("@supabase/supabase-js").SupabaseClient | null} */
 let supabaseClient = null;
 let cloudSaveListenerBound = false;
+/** 로그아웃 상태에서 로컬만 바뀐 경우 서버 목록 시각이 이김 */
+let cloudSessionSignedIn = false;
 /** @type {((text: string) => void) | null} */
 let shareIncomingStatusCb = null;
+
+window.seaAppIsCloudSignedIn = () => cloudSessionSignedIn;
 
 async function loadCloudSyncConfig() {
   const cfg = { ...DEFAULT_CLOUD_SYNC_CONFIG };
@@ -302,6 +306,7 @@ async function initGoogleAuthUi(client, cfg) {
   async function renderSession(session) {
     const ticket = ++renderSerial;
     const signedIn = Boolean(session?.user);
+    cloudSessionSignedIn = signedIn;
     setAuthButtonVisible(loginBtn, !signedIn);
     setAuthButtonVisible(logoutBtn, signedIn);
     loginBtn.disabled = false;
@@ -403,8 +408,9 @@ async function initGoogleAuthUi(client, cfg) {
   }
 
   client.auth.onAuthStateChange((event, session) => {
-    if (event === "SIGNED_OUT") {
+    if (event === "SIGNED_OUT" || event === "USER_DELETED") {
       cloudSaveListenerBound = false;
+      cloudSessionSignedIn = false;
       purgeSupabaseAuthKeys();
       renderSession(null).catch(() => {});
       return;
@@ -412,30 +418,39 @@ async function initGoogleAuthUi(client, cfg) {
     if (session?.user) renderSession(session).catch(() => {});
   });
 
+  async function refreshSessionFromStorage() {
+    const { data, error } = await client.auth.getSession();
+    if (error) return;
+    if (data.session?.user) {
+      await renderSession(data.session);
+    } else {
+      await renderSession(null);
+    }
+  }
+
+  window.addEventListener("pageshow", () => {
+    refreshSessionFromStorage().catch(() => {});
+  });
+
+  let lastForegroundSync = 0;
   let lastForegroundShareCheck = 0;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
+    refreshSessionFromStorage().catch(() => {});
     const now = Date.now();
     client.auth.getSession().then(({ data: sessionData }) => {
       const userId = sessionData.session?.user?.id;
-      if (userId && cfg.enabled) scheduleCloudPush(client, userId, 500);
-      if (!userId || now - lastForegroundShareCheck < 800) return;
+      if (!userId) return;
+      if (cfg.enabled) {
+        if (now - lastForegroundSync >= 2500) {
+          lastForegroundSync = now;
+          runFullCloudSync(client, userId).catch((err) => console.error(err));
+        } else {
+          scheduleCloudPush(client, userId, 500);
+        }
+      }
+      if (now - lastForegroundShareCheck < 800) return;
       lastForegroundShareCheck = now;
-      const email = resolveSessionEmail(sessionData.session?.user);
-      const incoming = document.querySelector("#sea-share-incoming");
-      if (!incoming || !email) return;
-      refreshIncomingForSession(
-        client,
-        sessionData.session,
-        incoming,
-        shareIncomingStatusCb || (() => {})
-      ).catch(() => {});
-    });
-  });
-
-  window.addEventListener("pageshow", () => {
-    client.auth.getSession().then(({ data: sessionData }) => {
-      if (!sessionData.session?.user) return;
       const incoming = document.querySelector("#sea-share-incoming");
       if (!incoming) return;
       refreshIncomingForSession(

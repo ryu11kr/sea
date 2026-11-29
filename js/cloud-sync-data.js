@@ -1,7 +1,7 @@
-/** 물때첩 — 포인트 목록 클라우드 동기화 */
+/** 물때첩 — 포인트 목록 클라우드 동기화 (버스첩 목록 시각·로그아웃 후 수정 패턴) */
 
 export const SEA_STORAGE_KEY = "sea-points-v1";
-/** 로컬에서 저장·삭제 등 마지막으로 손댄 시각 (클라우드보다 최신이면 삭제 유지) */
+/** @deprecated {@link SEA_STORAGE_KEY} 내 stateUpdatedAt 사용 */
 export const SEA_MUTATED_AT_KEY = "sea-points-mutated-at";
 export const CLOUD_MAX_POINTS = 40;
 
@@ -47,38 +47,58 @@ export function ensurePointIds(points) {
   return out;
 }
 
-function mergePoints(local, remote) {
-  const map = new Map();
-  for (const p of remote || []) {
-    if (p?.id) map.set(p.id, p);
-  }
-  for (const p of local || []) {
-    if (!p?.id) continue;
-    const prev = map.get(p.id);
-    if (!prev) {
-      map.set(p.id, p);
-      continue;
+/** @returns {{ points: any[], stateUpdatedAt: string | null }} */
+export function parsePersistedSeaState(raw) {
+  if (!raw) return { points: [], stateUpdatedAt: null };
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return { points: ensurePointIds(parsed), stateUpdatedAt: readLegacyMutatedAt() };
     }
-    const tLocal = new Date(p.updatedAt || 0).getTime();
-    const tRemote = new Date(prev.updatedAt || 0).getTime();
-    map.set(p.id, tLocal >= tRemote ? p : prev);
+    if (parsed && typeof parsed === "object" && Array.isArray(parsed.points)) {
+      const stateUpdatedAt =
+        typeof parsed.stateUpdatedAt === "string" && parsed.stateUpdatedAt
+          ? parsed.stateUpdatedAt
+          : null;
+      return { points: ensurePointIds(parsed.points), stateUpdatedAt };
+    }
+  } catch {
+    /* ignore */
   }
-  return [...map.values()].sort(
-    (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
+  return { points: [], stateUpdatedAt: null };
+}
+
+function readLegacyMutatedAt() {
+  try {
+    const raw = localStorage.getItem(SEA_MUTATED_AT_KEY);
+    return raw || null;
+  } catch {
+    return null;
+  }
+}
+
+export function readSeaStateUpdatedAt() {
+  try {
+    const raw = localStorage.getItem(SEA_STORAGE_KEY);
+    return parsePersistedSeaState(raw).stateUpdatedAt;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSeaPersistedState(points, stateUpdatedAt) {
+  const normalized = ensurePointIds(points);
+  const at =
+    typeof stateUpdatedAt === "string" && stateUpdatedAt
+      ? stateUpdatedAt
+      : readSeaStateUpdatedAt() || new Date().toISOString();
+  localStorage.setItem(
+    SEA_STORAGE_KEY,
+    JSON.stringify({ version: 1, points: normalized, stateUpdatedAt: at })
   );
 }
 
-function readLocalMutatedAtMs() {
-  try {
-    const raw = localStorage.getItem(SEA_MUTATED_AT_KEY);
-    if (!raw) return 0;
-    const t = new Date(raw).getTime();
-    return Number.isFinite(t) ? t : 0;
-  } catch {
-    return 0;
-  }
-}
-
+/** @deprecated 로그인 중 목록 시각은 saveState에서 stateUpdatedAt으로 관리 */
 export function touchLocalPointsMutatedAt() {
   try {
     localStorage.setItem(SEA_MUTATED_AT_KEY, new Date().toISOString());
@@ -87,25 +107,137 @@ export function touchLocalPointsMutatedAt() {
   }
 }
 
-/** 로컬 변경(삭제 포함)이 서버보다 최신일 때 — 원격에만 남은 옛 포인트는 되살리지 않음 */
-function mergeWhenLocalMutationIsNewer(localPoints, remotePoints, localMutatedMs) {
-  const localIds = new Set(localPoints.map((p) => p.id).filter(Boolean));
-  const merged = [...localPoints];
-  for (const p of remotePoints) {
-    if (!p?.id || localIds.has(p.id)) continue;
-    const t = new Date(p.updatedAt || 0).getTime();
-    if (t > localMutatedMs) merged.push(p);
+function mergePointRecord(local, remote) {
+  const tLocal = new Date(local?.updatedAt || 0).getTime();
+  const tRemote = new Date(remote?.updatedAt || 0).getTime();
+  return tLocal >= tRemote ? local : remote;
+}
+
+function mergePointWhenServerListWins(local, remote) {
+  const locAt = new Date(local?.updatedAt || 0).getTime();
+  const remAt = new Date(remote?.updatedAt || 0).getTime();
+  if (locAt > remAt) return local;
+  return mergePointRecord(local, remote);
+}
+
+function pointSyncSignature(p) {
+  if (!p?.id) return "";
+  return `${p.name}|${p.lat}|${p.lon}|${p.address || ""}|${p.updatedAt || ""}`;
+}
+
+function remotePointIdSet(remote) {
+  const ids = new Set();
+  for (const p of remote || []) {
+    if (p?.id) ids.add(String(p.id));
   }
-  return mergePoints(merged, []).slice(0, CLOUD_MAX_POINTS);
+  return ids;
+}
+
+/** 로그아웃 중 로컬만 바뀐 뒤 재로그인 시 서버로 올려야 할 변경 */
+function localLogoutEditsPendingSync(localPoints, remotePoints) {
+  const remoteIds = remotePointIdSet(remotePoints);
+  for (const loc of localPoints || []) {
+    if (!loc?.id) continue;
+    const id = String(loc.id);
+    if (!remoteIds.has(id)) return true;
+    const rem = (remotePoints || []).find((r) => String(r?.id) === id);
+    if (!rem) continue;
+    if (new Date(loc.updatedAt || 0).getTime() > new Date(rem.updatedAt || 0).getTime()) {
+      return true;
+    }
+    if (pointSyncSignature(loc) !== pointSyncSignature(rem)) return true;
+  }
+  return false;
+}
+
+/**
+ * 목록 단위 시각(stateUpdatedAt)으로 어느 쪽 포인트 목록이 맞는지 정함.
+ * @param {any[]} localPoints
+ * @param {any[]} remotePoints
+ * @param {{ localListAt: number, remoteListAt: number }} listTimes
+ */
+export function mergePointsWithListRevision(localPoints, remotePoints, listTimes) {
+  const localListAt = listTimes.localListAt || 0;
+  const remoteListAt = listTimes.remoteListAt || 0;
+  const local = localPoints || [];
+  const remote = remotePoints || [];
+  /** @type {Map<string, any>} */
+  const byId = new Map();
+
+  if (remoteListAt >= localListAt) {
+    const needsCloudPush = localLogoutEditsPendingSync(local, remote);
+    for (const r of remote) {
+      if (!r?.id) continue;
+      const id = String(r.id);
+      const loc = local.find((s) => String(s.id) === id);
+      byId.set(id, loc ? mergePointWhenServerListWins(loc, r) : r);
+    }
+    const remoteIds = remotePointIdSet(remote);
+    for (const s of local) {
+      if (!s?.id) continue;
+      const id = String(s.id);
+      if (!remoteIds.has(id)) byId.set(id, s);
+    }
+    const points = [...byId.values()].sort(
+      (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
+    );
+    return {
+      points: points.slice(0, CLOUD_MAX_POINTS),
+      stateUpdatedAt: needsCloudPush
+        ? new Date().toISOString()
+        : new Date(Math.max(remoteListAt, localListAt) || Date.now()).toISOString(),
+      needsCloudPush,
+    };
+  }
+
+  if (localListAt > remoteListAt) {
+    for (const s of local) {
+      if (s?.id) byId.set(String(s.id), s);
+    }
+    for (const r of remote) {
+      if (!r?.id) continue;
+      const id = String(r.id);
+      const prev = byId.get(id);
+      if (!prev) {
+        const rAt = new Date(String(r.updatedAt || 0)).getTime();
+        if (rAt > localListAt) byId.set(id, r);
+        continue;
+      }
+      byId.set(id, mergePointRecord(prev, r));
+    }
+    return {
+      points: [...byId.values()].slice(0, CLOUD_MAX_POINTS),
+      stateUpdatedAt: new Date(localListAt).toISOString(),
+      needsCloudPush: true,
+    };
+  }
+
+  return {
+    points: [],
+    stateUpdatedAt: new Date().toISOString(),
+    needsCloudPush: false,
+  };
+}
+
+function localListRevisionMs(localState, localPoints) {
+  if (localState?.stateUpdatedAt) {
+    return new Date(String(localState.stateUpdatedAt)).getTime();
+  }
+  return (localPoints || []).reduce(
+    (max, p) => Math.max(max, new Date(p?.updatedAt || 0).getTime()),
+    0
+  );
 }
 
 function readLocalPoints() {
   /** @type {any[]} */
   let storagePoints = [];
+  let stateUpdatedAt = null;
   try {
     const raw = localStorage.getItem(SEA_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed)) storagePoints = ensurePointIds(parsed);
+    const parsed = parsePersistedSeaState(raw);
+    storagePoints = parsed.points;
+    stateUpdatedAt = parsed.stateUpdatedAt;
   } catch {
     storagePoints = [];
   }
@@ -114,27 +246,40 @@ function readLocalPoints() {
   if (typeof getter === "function") {
     const mem = getter();
     const memPoints = ensurePointIds(mem.points);
-    const merged = mergePoints(storagePoints, memPoints);
+    const map = new Map();
+    for (const p of storagePoints) {
+      if (p?.id) map.set(p.id, p);
+    }
+    for (const p of memPoints) {
+      if (!p?.id) continue;
+      const prev = map.get(p.id);
+      map.set(p.id, prev ? mergePointRecord(p, prev) : p);
+    }
+    const merged = [...map.values()].sort(
+      (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
+    );
     return {
       points: merged,
-      updatedAt: mem.updatedAt ?? null,
+      stateUpdatedAt: mem.stateUpdatedAt ?? stateUpdatedAt,
     };
   }
 
-  return { points: storagePoints, updatedAt: null };
+  return { points: storagePoints, stateUpdatedAt };
 }
 
 function storagePointCount() {
   try {
-    const raw = localStorage.getItem(SEA_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.length : 0;
+    return parsePersistedSeaState(localStorage.getItem(SEA_STORAGE_KEY)).points.length;
   } catch {
     return 0;
   }
 }
 
-function applyLocal(points) {
+/**
+ * @param {any[]} points
+ * @param {{ stateUpdatedAt?: string }} [meta]
+ */
+function applyLocal(points, meta) {
   const normalized = ensurePointIds(points);
   if (normalized.length === 0 && storagePointCount() > 0 && !window.__seaCloudSyncAllowEmpty) {
     console.warn("blocked empty applyLocal over stored points");
@@ -142,15 +287,16 @@ function applyLocal(points) {
   }
   const apply = window.seaAppApplyPoints;
   if (typeof apply === "function") {
-    apply(normalized);
+    apply(normalized, meta);
     return;
   }
-  localStorage.setItem(SEA_STORAGE_KEY, JSON.stringify(normalized));
+  const stateUpdatedAt =
+    meta?.stateUpdatedAt || readSeaStateUpdatedAt() || new Date().toISOString();
+  writeSeaPersistedState(normalized, stateUpdatedAt);
 }
 
 export function getLocalPointCount() {
-  const state = readLocalPoints();
-  return Array.isArray(state.points) ? state.points.length : 0;
+  return readLocalPoints().points.length;
 }
 
 export async function pullAndMergeCloudState(client, userId) {
@@ -162,92 +308,91 @@ export async function pullAndMergeCloudState(client, userId) {
 
   if (error) throw error;
 
+  const getLocal = window.seaAppGetLocalPoints;
+  if (typeof getLocal !== "function") return;
+
   const localState = readLocalPoints();
   const localPoints = ensurePointIds(localState.points || []);
-  const remotePoints = ensurePointIds(Array.isArray(data?.points) ? data.points : []);
+  const localListAt = localListRevisionMs(localState, localPoints);
 
-  // 클라우드가 비어 있는데 이 기기에 포인트가 있으면 덮어쓰지 않고 업로드만
-  if (remotePoints.length === 0 && localPoints.length > 0) {
-    scheduleCloudPush(client, userId, 400);
+  if (!data) {
+    if (localPoints.length) scheduleCloudPush(client, userId, 400);
     return;
   }
 
-  const localMutatedMs = readLocalMutatedAtMs();
-  const remoteAt = data?.updated_at ? new Date(data.updated_at).getTime() : 0;
+  const remoteListAt = new Date(data.updated_at || 0).getTime();
+  const remotePoints = ensurePointIds(Array.isArray(data.points) ? data.points : []);
 
-  let trimmed;
-  if (localMutatedMs > remoteAt) {
-    trimmed = mergeWhenLocalMutationIsNewer(localPoints, remotePoints, localMutatedMs);
-  } else {
-    trimmed = mergePoints(localPoints, remotePoints).slice(0, CLOUD_MAX_POINTS);
-  }
-
-  if (trimmed.length === 0 && localPoints.length > 0 && remotePoints.length === 0) {
-    trimmed = localPoints.slice(0, CLOUD_MAX_POINTS);
-  }
-
-  const shouldApply = remotePoints.length > 0 || localPoints.length === 0;
-  if (shouldApply) {
-    window.__seaCloudSyncApplying = true;
-    try {
-      applyLocal(trimmed);
-    } finally {
-      window.__seaCloudSyncApplying = false;
+  if (!remotePoints.length) {
+    if (remoteListAt >= localListAt) {
+      if (localPoints.length) {
+        window.__seaCloudSyncApplying = true;
+        try {
+          applyLocal(localPoints, { stateUpdatedAt: new Date().toISOString() });
+        } finally {
+          window.__seaCloudSyncApplying = false;
+        }
+        scheduleCloudPush(client, userId, 400);
+        return;
+      }
+      window.__seaCloudSyncApplying = true;
+      try {
+        applyLocal([], { stateUpdatedAt: new Date(remoteListAt || Date.now()).toISOString() });
+      } finally {
+        window.__seaCloudSyncApplying = false;
+      }
+      return;
     }
+    if (localPoints.length) scheduleCloudPush(client, userId, 400);
+    return;
   }
 
-  const localAt = localPoints.reduce((m, p) => Math.max(m, new Date(p.updatedAt || 0).getTime()), 0);
-  const mergedAt = trimmed.reduce((m, p) => Math.max(m, new Date(p.updatedAt || 0).getTime()), 0);
-  if (
-    localMutatedMs > remoteAt ||
-    (localPoints.length > 0 &&
-      (localAt > remoteAt ||
-        mergedAt > remoteAt ||
-        trimmed.length !== remotePoints.length))
-  ) {
-    scheduleCloudPush(client, userId, 400);
+  const { points: merged, stateUpdatedAt, needsCloudPush } = mergePointsWithListRevision(
+    localPoints,
+    remotePoints,
+    { localListAt, remoteListAt }
+  );
+
+  window.__seaCloudSyncApplying = true;
+  try {
+    applyLocal(merged, { stateUpdatedAt });
+  } finally {
+    window.__seaCloudSyncApplying = false;
   }
+
+  if (needsCloudPush) scheduleCloudPush(client, userId, 400);
 }
 
 export async function pushLocalStateToCloud(client, userId) {
   if (window.__seaCloudSyncApplying) return;
   const localState = readLocalPoints();
   let points = ensurePointIds(Array.isArray(localState.points) ? [...localState.points] : []);
+
   if (points.length === 0 && !window.__seaCloudSyncAllowEmpty) {
-    const localMutatedMs = readLocalMutatedAtMs();
-    let remoteAtMs = 0;
-    try {
-      const { data } = await client
-        .from("sea_user_data")
-        .select("updated_at")
-        .eq("user_id", userId)
-        .maybeSingle();
-      if (data?.updated_at) {
-        const t = new Date(data.updated_at).getTime();
-        if (Number.isFinite(t)) remoteAtMs = t;
-      }
-    } catch {
-      /* ignore */
-    }
-    if (localMutatedMs <= remoteAtMs) return;
+    return;
   }
+
   if (points.length > CLOUD_MAX_POINTS) {
     points = points.slice(0, CLOUD_MAX_POINTS);
     setSyncStatus(`포인트는 클라우드에 최대 ${CLOUD_MAX_POINTS}개까지 저장됩니다.`);
   }
 
-  const updatedAt = new Date().toISOString();
+  const stateUpdatedAt =
+    typeof localState.stateUpdatedAt === "string" && localState.stateUpdatedAt
+      ? localState.stateUpdatedAt
+      : new Date().toISOString();
+
   const { error } = await client.from("sea_user_data").upsert({
     user_id: userId,
     points,
     schema_version: 1,
-    updated_at: updatedAt,
+    updated_at: stateUpdatedAt,
   });
   if (error) throw error;
   setSyncStatus("클라우드에 저장했습니다.");
 }
 
-export function scheduleCloudPush(client, userId, delayMs = 400) {
+export function scheduleCloudPush(client, userId, delayMs = 1500) {
   if (uploadTimer) clearTimeout(uploadTimer);
   uploadTimer = window.setTimeout(() => {
     uploadTimer = null;
@@ -259,7 +404,6 @@ export function scheduleCloudPush(client, userId, delayMs = 400) {
   }, delayMs);
 }
 
-/** 로그아웃 전 등 — 예약된 업로드를 즉시 실행 */
 export async function flushCloudPush(client, userId) {
   if (uploadTimer) {
     clearTimeout(uploadTimer);
@@ -297,6 +441,9 @@ export async function runFullCloudSync(client, userId) {
 export function bindCloudSaveListener(client, userId, enabled) {
   window.addEventListener("sea-local-state-saved", () => {
     if (!enabled || !userId) return;
+    if (typeof window.seaAppIsCloudSignedIn === "function" && !window.seaAppIsCloudSignedIn()) {
+      return;
+    }
     scheduleCloudPush(client, userId);
   });
 }

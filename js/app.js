@@ -1,8 +1,9 @@
 import {
-  SEA_STORAGE_KEY,
+  parsePersistedSeaState,
+  readSeaStateUpdatedAt,
+  writeSeaPersistedState,
   ensurePointIds,
   generatePointId,
-  touchLocalPointsMutatedAt,
 } from "./cloud-sync-data.js";
 import { initSeaPwaUpdate } from "./pwa-update.js";
 import {
@@ -11,6 +12,12 @@ import {
   buildSharedSpotUrl,
   spotPointFromParams,
 } from "./sea-routes.js";
+import {
+  solarToLunar,
+  muljjeFromLunarDay,
+  formatLunarParen,
+  buildTideRefChart,
+} from "./tide-muljje.js";
 
 const TIDE_FORECAST_DAYS = 3;
 const WEATHER_FORECAST_DAYS = 7;
@@ -74,13 +81,15 @@ function init() {
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(SEA_STORAGE_KEY);
-    seaPoints = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(seaPoints)) seaPoints = [];
-    seaPoints = ensurePointIds(seaPoints);
-    if (raw && seaPoints.length) {
+    const raw = localStorage.getItem("sea-points-v1");
+    const parsed = parsePersistedSeaState(raw);
+    seaPoints = ensurePointIds(parsed.points);
+    if (raw) {
       try {
-        localStorage.setItem(SEA_STORAGE_KEY, JSON.stringify(seaPoints));
+        const legacy = JSON.parse(raw);
+        if (Array.isArray(legacy)) {
+          writeSeaPersistedState(seaPoints, parsed.stateUpdatedAt || undefined);
+        }
       } catch {
         /* quota */
       }
@@ -93,8 +102,12 @@ function loadState() {
 function saveState() {
   seaPoints = ensurePointIds(seaPoints);
   try {
-    localStorage.setItem(SEA_STORAGE_KEY, JSON.stringify(seaPoints));
-    touchLocalPointsMutatedAt();
+    const signedIn =
+      typeof window.seaAppIsCloudSignedIn === "function" && window.seaAppIsCloudSignedIn();
+    const stateUpdatedAt = signedIn
+      ? new Date().toISOString()
+      : readSeaStateUpdatedAt() || new Date().toISOString();
+    writeSeaPersistedState(seaPoints, stateUpdatedAt);
   } catch (err) {
     console.error(err);
     setStatus("이 기기에 저장하지 못했습니다. 저장 공간을 확인해 주세요.");
@@ -111,13 +124,18 @@ function saveState() {
 function exposeSeaAppApi() {
   window.seaAppGetLocalPoints = () => ({
     points: [...seaPoints],
+    stateUpdatedAt: readSeaStateUpdatedAt(),
     updatedAt:
       seaPoints.reduce((m, p) => Math.max(m, new Date(p.updatedAt || 0).getTime()), 0) || null,
   });
-  window.seaAppApplyPoints = (points) => {
+  window.seaAppApplyPoints = (points, meta) => {
     seaPoints = ensurePointIds(Array.isArray(points) ? points : []);
+    const stateUpdatedAt =
+      typeof meta?.stateUpdatedAt === "string" && meta.stateUpdatedAt
+        ? meta.stateUpdatedAt
+        : readSeaStateUpdatedAt() || new Date().toISOString();
     try {
-      localStorage.setItem(SEA_STORAGE_KEY, JSON.stringify(seaPoints));
+      writeSeaPersistedState(seaPoints, stateUpdatedAt);
     } catch (err) {
       console.error(err);
     }
@@ -142,7 +160,12 @@ function exposeSeaAppApi() {
     seaPoints = [];
     activePointId = null;
     editPointId = null;
-    localStorage.removeItem(SEA_STORAGE_KEY);
+    localStorage.removeItem("sea-points-v1");
+    try {
+      localStorage.removeItem("sea-points-mutated-at");
+    } catch {
+      /* ignore */
+    }
     renderPointList();
     showListView();
     setStatus("");
@@ -323,8 +346,22 @@ function collapseDetailPointManage() {
   if (el) el.open = false;
 }
 
+/** 상세 화면 진입·포인트 전환 시 물때만 펼치고 날씨·길찾기는 접음 */
+function resetDetailDataFolds() {
+  const tide = $("#detail-fold-tide");
+  const weather = $("#detail-fold-weather");
+  const nav = $("#detail-fold-nav");
+  if (tide) tide.open = true;
+  if (weather) weather.open = false;
+  if (nav) nav.open = false;
+}
+
 function setAppTitleVisible(visible) {
   document.body.classList.toggle("sea-hide-app-title", !visible);
+  const lede = $("#app-lede");
+  if (!lede) return;
+  if (!visible) lede.hidden = true;
+  else syncHomeIntro();
 }
 
 /** @param {import("./sea-routes.js").SeaRoute} route */
@@ -485,6 +522,7 @@ function showMapView(opts = {}) {
  */
 function showDetailView(pointId, opts = {}) {
   collapseDetailPointManage();
+  resetDetailDataFolds();
   ephemeralDetailPoint = null;
   /** @type {SeaPoint | undefined} */
   let point;
@@ -881,15 +919,39 @@ function selectMapSearchResult(r) {
   else refreshCenterAddress();
 }
 
+function mapSearchSortByDistance(results) {
+  if (!Number.isFinite(mapCenter.lat) || !Number.isFinite(mapCenter.lon)) return results;
+  return [...results].sort((a, b) => {
+    const da = haversineKmClient(mapCenter.lat, mapCenter.lon, a.lat, a.lon);
+    const db = haversineKmClient(mapCenter.lat, mapCenter.lon, b.lat, b.lon);
+    return da - db;
+  });
+}
+
+function resolveMapSearchOrigin() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve({ lat: mapCenter.lat, lon: mapCenter.lon });
+      return;
+    }
+    const useMapCenter = () => resolve({ lat: mapCenter.lat, lon: mapCenter.lon });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        mapCenter = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        if (map) map.setView([mapCenter.lat, mapCenter.lon], map.getZoom() || 15);
+        resolve(mapCenter);
+      },
+      () => useMapCenter(),
+      { enableHighAccuracy: true, timeout: 5000, maximumAge: 120_000 }
+    );
+  });
+}
+
 function renderMapSearchResults(results) {
   const resultsEl = $("#map-search-results");
   if (!resultsEl) return;
   const usedKeys = new Set();
-  const ordered = [...results].sort((a, b) => {
-    const ar = a.kind === "road_address" ? 1 : 0;
-    const br = b.kind === "road_address" ? 1 : 0;
-    return br - ar;
-  });
+  const ordered = mapSearchSortByDistance(results);
   resultsEl.replaceChildren(
     ...ordered.map((r) => {
       const primary = mapSearchPrimaryLine(r);
@@ -945,10 +1007,11 @@ async function runMapSearch() {
   setMapSearchResultsVisible(false);
   await yieldForMapSearchUi();
   try {
+    const origin = await resolveMapSearchOrigin();
     const geoParams = { q };
-    if (Number.isFinite(mapCenter.lat) && Number.isFinite(mapCenter.lon)) {
-      geoParams.originLat = String(mapCenter.lat);
-      geoParams.originLon = String(mapCenter.lon);
+    if (Number.isFinite(origin.lat) && Number.isFinite(origin.lon)) {
+      geoParams.originLat = String(origin.lat);
+      geoParams.originLon = String(origin.lon);
     }
     const data = await fetchGeocode(geoParams);
     const results = data.results || [];
@@ -1141,66 +1204,94 @@ function buildTideStationNote(data, point, isFirstDay) {
   return note;
 }
 
+function tideSummaryLine(data, lunarDay) {
+  const mj = muljjeFromLunarDay(lunarDay);
+  const phase = tidePhaseLabel(data);
+  const bits = [];
+  if (mj.kor && mj.kor !== "—") bits.push(mj.kor);
+  if (phase) bits.push(phase);
+  return bits.length ? bits.join(" · ") : "물때";
+}
+
+function makeTideSlotLi(row) {
+  const li = document.createElement("li");
+  li.className = "tide-slot";
+  const kind = document.createElement("span");
+  kind.className = "tide-slot-kind";
+  kind.textContent = row.type === "high" ? "만조" : row.type === "low" ? "간조" : "조석";
+  const time = document.createElement("span");
+  time.className = "tide-slot-time";
+  time.textContent = row.time || "—";
+  li.append(kind, time);
+  if (row.levelCm != null) {
+    const cm = document.createElement("span");
+    cm.className = "tide-slot-cm";
+    cm.textContent = `${row.levelCm}cm`;
+    li.append(cm);
+  }
+  return li;
+}
+
 function renderTideForecast(tideResults, dates, point) {
   const container = $("#tide-forecast-days");
   if (!container) return;
 
-  container.replaceChildren(
-    ...tideResults.map((data, index) => {
-      const article = document.createElement("article");
-      article.className = "forecast-day";
+  const todayLunar = solarToLunar(dates[0]);
+  const nodes = [buildTideRefChart(todayLunar?.day ?? 0)];
 
-      const heading = document.createElement("h4");
-      heading.className = "forecast-day-title";
-      const dayLabel = index === 0 ? "오늘" : index === 1 ? "내일" : formatKoreanDate(dates[index]);
-      heading.textContent = `${dayLabel} · ${formatKoreanDate(dates[index])}`;
-      article.append(heading);
+  for (let index = 0; index < tideResults.length; index++) {
+    const data = tideResults[index];
+    const article = document.createElement("article");
+    article.className = "forecast-day";
 
-      const phase = document.createElement("p");
-      phase.className = "tide-phase";
+    const lunar = solarToLunar(dates[index]);
+    const dayLabel = index === 0 ? "오늘" : index === 1 ? "내일" : formatKoreanDate(dates[index]);
 
-      if (!data) {
-        phase.textContent = "물때 정보를 불러오지 못했습니다.";
-        article.append(phase);
-        return article;
-      }
+    const heading = document.createElement("h4");
+    heading.className = "forecast-day-title";
+    heading.textContent = `${dayLabel} · ${formatKoreanDate(dates[index])}${formatLunarParen(lunar)}`;
+    article.append(heading);
 
-      if (!data.configured) {
-        phase.textContent = "조석 API 키 미설정";
-        article.append(phase);
-      } else if (data.error && !(data.items || []).length) {
-        phase.textContent = "물때 조회 실패";
-        article.append(phase);
-      } else {
-        phase.textContent = tidePhaseLabel(data) || "물때";
-        article.append(phase);
+    const phase = document.createElement("p");
+    phase.className = "tide-phase";
 
-        const list = document.createElement("ul");
-        list.className = "tide-times";
-        const items = data.items || [];
-        list.replaceChildren(
-          ...items.slice(0, 8).map((row) => {
-            const li = document.createElement("li");
-            const label = row.type === "high" ? "만조" : row.type === "low" ? "간조" : "조석";
-            const h = row.levelCm != null ? ` · ${row.levelCm}cm` : "";
-            li.textContent = `${label} ${row.time}${h}`;
-            return li;
-          })
-        );
-        article.append(list);
-      }
+    if (!data) {
+      phase.textContent = "물때 정보를 불러오지 못했습니다.";
+      article.append(phase);
+      nodes.push(article);
+      continue;
+    }
 
-      const note = buildTideStationNote(data, point, index === 0);
-      if (note) {
-        const noteEl = document.createElement("p");
-        noteEl.className = "data-note";
-        noteEl.textContent = note;
-        article.append(noteEl);
-      }
+    if (!data.configured) {
+      phase.textContent = "조석 API 키 미설정";
+      article.append(phase);
+    } else if (data.error && !(data.items || []).length) {
+      phase.textContent = "물때 조회 실패";
+      article.append(phase);
+    } else {
+      const lunarDay = lunar?.day ?? 0;
+      phase.textContent = tideSummaryLine(data, lunarDay);
+      article.append(phase);
 
-      return article;
-    })
-  );
+      const list = document.createElement("ul");
+      list.className = "tide-times";
+      const items = data.items || [];
+      list.replaceChildren(...items.slice(0, 8).map((row) => makeTideSlotLi(row)));
+      article.append(list);
+    }
+
+    const note = buildTideStationNote(data, point, index === 0);
+    if (note) {
+      const noteEl = document.createElement("p");
+      noteEl.className = "data-note";
+      noteEl.textContent = note;
+      article.append(noteEl);
+    }
+
+    nodes.push(article);
+  }
+
+  container.replaceChildren(...nodes);
 }
 
 function renderWeather(data) {
@@ -1321,7 +1412,10 @@ function rankClientGeocodeResults(list, q, origin) {
       if (hasOrigin) {
         const da = haversineKmClient(origin.lat, origin.lon, a.lat, a.lon);
         const db = haversineKmClient(origin.lat, origin.lon, b.lat, b.lon);
-        if (Math.abs(da - db) > 0.05) return da - db;
+        const bothPlace = a.kind === "place" && b.kind === "place";
+        if (bothPlace || Math.abs(da - db) > 0.05) {
+          if (da !== db) return da - db;
+        }
       }
       return score(b) - score(a);
     })

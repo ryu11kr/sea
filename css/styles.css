@@ -99,6 +99,7 @@ body.sea-app .sea-wrap > .app-name {
 }
 
 body.sea-hide-app-title .sea-wrap > #app-title,
+body.sea-hide-app-title .sea-wrap > #app-lede,
 body.sea-hide-app-title .sea-wrap > #app-home-divider {
   display: none;
 }
@@ -668,6 +669,147 @@ body.sea-pc #detail-nav-tmap {
   color: var(--muted);
 }
 
+.tide-ref-chart {
+  margin-bottom: 0.85rem;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+
+.tide-ref-chart.detail-fold {
+  border: 2px solid var(--brand);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow);
+}
+
+.tide-ref-chart > .tide-ref-summary.detail-fold-summary {
+  padding: 0.75rem 0.95rem;
+  font-size: clamp(1.05rem, 3.8vw, 1.15rem);
+  color: var(--brand-deep);
+}
+
+.tide-ref-summary-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.tide-ref-wrap {
+  padding: 0 0.85rem 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+.tide-ref-cap {
+  margin: 0 0 0.55rem;
+  font-size: 0.98rem;
+  line-height: 1.5;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.tide-ref-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: clamp(0.92rem, 3.5vw, 1.02rem);
+}
+
+.tide-ref-table th,
+.tide-ref-table td {
+  padding: 0.4rem 0.35rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+  line-height: 1.4;
+}
+
+.tide-ref-table th {
+  font-weight: 800;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+.tide-ref-table tr.tide-ref-today {
+  background: rgba(14, 165, 233, 0.06);
+}
+
+.tide-ref-table tr.tide-ref-today td {
+  border-bottom-color: rgba(14, 165, 233, 0.35);
+}
+
+.tide-ref-lunar {
+  padding: 0.35rem 0.25rem !important;
+  vertical-align: middle;
+}
+
+.tide-ref-lunar-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.45rem;
+}
+
+.tide-ref-lunar--today {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(14, 165, 233, 0.08));
+  box-shadow: inset 0 0 0 2px var(--brand);
+  border-radius: 0.55rem;
+}
+
+.tide-ref-lunar--today .tide-ref-lunar-inner {
+  padding: 0.35rem 0.4rem;
+}
+
+.tide-ref-lunar-nums {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tide-ref-lunar-sep {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.tide-ref-lunar-day {
+  font-weight: 700;
+}
+
+.tide-ref-lunar-day--today {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.85rem;
+  padding: 0.2rem 0.5rem;
+  font-size: 1.08em;
+  font-weight: 900;
+  line-height: 1.2;
+  color: #fff;
+  background: var(--brand);
+  border-radius: 0.45rem;
+  box-shadow: 0 2px 6px rgba(14, 165, 233, 0.35);
+}
+
+.tide-ref-table tr.tide-ref-today .tide-ref-name--today {
+  font-weight: 800;
+  color: var(--brand-deep);
+}
+
+.tide-ref-name--today {
+  color: var(--brand-deep);
+}
+
+.tide-ref-badge {
+  display: inline-block;
+  margin-right: 0.35rem;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.82em;
+  font-weight: 800;
+  color: #fff;
+  background: var(--brand-dark);
+  border-radius: 0.35rem;
+  vertical-align: middle;
+}
+
 .tide-phase {
   margin: 0 0 0.7rem;
   font-size: 1.15rem;
@@ -684,13 +826,33 @@ body.sea-pc #detail-nav-tmap {
   gap: 0.5rem;
 }
 
-.tide-times li {
+.tide-times .tide-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
   background: var(--brand-tint);
   border-radius: 0.65rem;
-  padding: 0.7rem 0.75rem;
-  font-size: clamp(1.08rem, 4vw, 1.2rem);
+  padding: 0.65rem 0.75rem;
+}
+
+.tide-slot-kind {
+  font-size: 0.95rem;
   font-weight: 700;
-  line-height: 1.45;
+  color: var(--muted);
+}
+
+.tide-slot-time {
+  font-size: clamp(1.2rem, 4.5vw, 1.35rem);
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tide-slot-cm {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--brand-deep);
 }
 
 .data-note {
@@ -798,6 +960,23 @@ body.sea-pc #detail-nav-tmap {
 
 .detail-fold-actions .big-btn {
   min-height: 3.85rem;
+}
+
+.detail-data-fold {
+  margin-bottom: 0.85rem;
+  box-shadow: var(--shadow);
+}
+
+.detail-fold-body {
+  padding: 0 0.85rem 0.9rem;
+}
+
+.detail-data-fold > .detail-fold-summary {
+  margin-bottom: 0;
+}
+
+.detail-data-fold[open] > .detail-fold-summary {
+  margin-bottom: 0.15rem;
 }
 
 .home-install-block {

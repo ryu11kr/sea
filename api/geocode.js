@@ -113,7 +113,10 @@ function dedupeAndRank(list, q, opts = {}) {
     if (hasOrigin) {
       const da = haversineKm(originLat, originLon, a.lat, a.lon);
       const db = haversineKm(originLat, originLon, b.lat, b.lon);
-      if (Math.abs(da - db) > 0.05) return da - db;
+      const bothPlace = a.kind === "place" && b.kind === "place";
+      if (bothPlace || Math.abs(da - db) > 0.05) {
+        if (da !== db) return da - db;
+      }
     }
     return score(b) - score(a);
   });
@@ -153,6 +156,9 @@ async function kakaoSearch(kakaoKey, query, opts = {}) {
   const collected = /** @type {GeoResult[]} */ ([]);
   const errors = /** @type {string[]} */ ([]);
   const roadFocus = Boolean(opts.roadFocus);
+  const originLat = Number(opts.originLat);
+  const originLon = Number(opts.originLon);
+  const hasOrigin = Number.isFinite(originLat) && Number.isFinite(originLon);
 
   const pushAddressDoc = (d) => {
     const road = d.road_address;
@@ -188,10 +194,12 @@ async function kakaoSearch(kakaoKey, query, opts = {}) {
   }
 
   if (!roadFocus || collected.length === 0) {
-    const keyword = await fetch(
-      `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(query)}&size=${roadFocus ? 8 : 15}`,
-      { headers }
-    );
+    const size = roadFocus ? 8 : 15;
+    let keywordUrl = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(query)}&size=${size}`;
+    if (hasOrigin) {
+      keywordUrl += `&x=${originLon}&y=${originLat}&sort=distance&radius=40000`;
+    }
+    const keyword = await fetch(keywordUrl, { headers });
     if (keyword.ok) {
       const data = await keyword.json();
       for (const d of data.documents || []) {
@@ -278,6 +286,8 @@ async function searchPlaces(q, kakaoKey, geoOpts = {}) {
     for (const variant of orderedVariants) {
       const { results: part, errors } = await kakaoSearch(kakaoKey, variant, {
         roadFocus: roadFocus && variant === orderedVariants[0],
+        originLat: geoOpts.originLat,
+        originLon: geoOpts.originLon,
       });
       merged.push(...part);
       if (errors.length) kakaoErrors.push(...errors);
