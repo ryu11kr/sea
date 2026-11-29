@@ -349,18 +349,20 @@
           class="detail-fold detail-data-fold detail-nav-card"
           aria-labelledby="nav-heading"
         >
-          <summary id="nav-heading" class="detail-fold-summary">가는 길 (차·네비)</summary>
+          <summary id="nav-heading" class="detail-fold-summary">가는 길 (차·주차)</summary>
           <div class="detail-fold-body">
             <p class="detail-nav-note">
-              차 네비는 가까운 도로·주차장까지 안내합니다. 해안·갯바위 등
-              <strong>실제 낚시 포인트는 도보</strong>로 이동하는 경우가 많습니다.
+              네비는 <strong>주차·도로</strong>까지만 안내합니다. 갯바위·방파제 등은
+              <strong>주차 후 도보</strong>인 경우가 많아요.
               <span class="detail-nav-note-tmap-only">
                 티맵이 없으면 <strong>Play 스토어·앱 스토어</strong> 설치 화면으로 이동합니다.
               </span>
             </p>
+            <p id="detail-nav-walk" class="detail-nav-walk" hidden></p>
+            <p id="detail-nav-parking-saved" class="detail-nav-parking-saved" hidden></p>
             <div class="detail-nav-actions">
               <button type="button" id="detail-nav-tmap" class="big-btn primary detail-nav-tmap">
-                T map 길찾기
+                주차·도착으로 T map
               </button>
               <a
                 id="detail-nav-kakao"
@@ -369,8 +371,22 @@
                 rel="noopener noreferrer"
                 target="_blank"
               >
-                카카오맵 (웹)
+                주차·도착으로 카카오맵
               </a>
+              <button type="button" id="detail-nav-tmap-point" class="big-btn ghost detail-nav-point">
+                포인트 좌표로 길찾기 (참고)
+              </button>
+              <button type="button" id="detail-nav-clear-parking" class="big-btn ghost detail-nav-clear-parking" hidden>
+                저장한 주차 위치 지우기
+              </button>
+            </div>
+            <div id="detail-parking-nearby" class="detail-parking-nearby" hidden>
+              <p class="detail-parking-nearby-title">포인트 근처 주차장</p>
+              <p id="detail-parking-nearby-status" class="detail-parking-nearby-status" role="status"></p>
+              <ul id="detail-parking-nearby-list" class="detail-parking-nearby-list"></ul>
+              <p class="detail-parking-nearby-hint">
+                목록에서 «주차로 저장» 후 위 «주차·도착으로» 길찾기를 누르면 그곳까지 안내됩니다.
+              </p>
             </div>
           </div>
         </details>

@@ -23,7 +23,7 @@ const TIDE_FORECAST_DAYS = 3;
 const WEATHER_FORECAST_DAYS = 7;
 
 /**
- * @typedef {{ id: string, name: string, lat: number, lon: number, address: string, updatedAt: string }} SeaPoint
+ * @typedef {{ id: string, name: string, lat: number, lon: number, address: string, updatedAt: string, parkingLat?: number, parkingLon?: number, parkingLabel?: string }} SeaPoint
  */
 
 /** @type {SeaPoint[]} */
@@ -36,6 +36,11 @@ let map = null;
 let detailMap = null;
 /** @type {L.Marker | null} */
 let detailMapMarker = null;
+/** @type {L.Marker | null} */
+let detailParkingMarker = null;
+/** @type {L.Polyline | null} */
+let detailWalkLine = null;
+let navParkingLoadGen = 0;
 /** @type {string | null} */
 let editPointId = null;
 /** @type {SeaPoint | null} */
@@ -152,6 +157,7 @@ function exposeSeaAppApi() {
         $("#detail-address").textContent =
           point.address || `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
         renderDetailNav(point);
+        syncDetailMapParkingOverlay(point);
       }
     }
   };
@@ -228,14 +234,66 @@ function navSearchLabel(point) {
   return coord;
 }
 
+/**
+ * @param {number} lat1
+ * @param {number} lon1
+ * @param {number} lat2
+ * @param {number} lon2
+ */
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const r = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  return 2 * r * Math.asin(Math.sqrt(a));
+}
+
+/**
+ * @param {number} distanceM
+ */
+function formatWalkFromParking(distanceM) {
+  const m = Math.round(distanceM);
+  const min = Math.max(1, Math.ceil(m / 70));
+  if (m < 1000) return `주차 후 낚시 포인트까지 약 ${m}m · 도보 약 ${min}분`;
+  return `주차 후 낚시 포인트까지 약 ${(m / 1000).toFixed(1)}km · 도보 약 ${min}분`;
+}
+
+/** @param {SeaPoint} point */
+function getSavedParking(point) {
+  const lat = Number(point?.parkingLat);
+  const lon = Number(point?.parkingLon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const label = String(point?.parkingLabel || "").trim() || "저장한 주차";
+  return { lat, lon, label };
+}
+
+/**
+ * 차량 길찾기 목적지 (저장 주차 → 없으면 포인트)
+ * @param {SeaPoint} point
+ */
+function resolveCarNavTarget(point) {
+  const parking = getSavedParking(point);
+  if (parking) return parking;
+  return {
+    lat: Number(point.lat),
+    lon: Number(point.lon),
+    label: navSearchLabel(point),
+  };
+}
+
+/** @param {{ lat: number, lon: number, label: string }} target */
+function navTargetLabel(target) {
+  const label = String(target.label || "").trim();
+  return label.length > 80 ? `${label.slice(0, 77)}…` : label;
+}
+
 const TMAP_PLAY_STORE =
   "https://play.google.com/store/apps/details?id=com.skt.tmap.ku&hl=ko";
 const TMAP_APP_STORE = "https://apps.apple.com/app/id431589174";
-
-function tmapGoalName(point) {
-  const label = navSearchLabel(point);
-  return label.length > 80 ? `${label.slice(0, 77)}…` : label;
-}
 
 function isAndroidUa() {
   return /Android/i.test(navigator.userAgent || "");
@@ -249,28 +307,28 @@ function isPcUa() {
   return !isAndroidUa() && !isIosUa();
 }
 
-/** @param {SeaPoint} point */
-function tmapIosRouteScheme(point) {
-  const name = encodeURIComponent(tmapGoalName(point));
-  const x = Number(point.lon);
-  const y = Number(point.lat);
+/** @param {{ lat: number, lon: number, label: string }} target */
+function tmapIosRouteScheme(target) {
+  const name = encodeURIComponent(navTargetLabel(target));
+  const x = Number(target.lon);
+  const y = Number(target.lat);
   return `tmap://route?rGoName=${name}&rGoX=${x}&rGoY=${y}`;
 }
 
 /** Android Chrome — 설치 시 앱, 미설치 시 Play 스토어 */
-function tmapAndroidIntentUrl(point) {
-  const name = encodeURIComponent(tmapGoalName(point));
-  const x = Number(point.lon);
-  const y = Number(point.lat);
+function tmapAndroidIntentUrl(target) {
+  const name = encodeURIComponent(navTargetLabel(target));
+  const x = Number(target.lon);
+  const y = Number(target.lat);
   const routeQuery = `referrer=com.skt.Tmap&goalx=${x}&goaly=${y}&goalname=${name}&reqCoordType=WGS84&resCoordType=WGS84`;
   const fallback = encodeURIComponent(TMAP_PLAY_STORE);
   return `intent://route?${routeQuery}#Intent;scheme=tmap;package=com.skt.tmap.ku;S.browser_fallback_url=${fallback};end`;
 }
 
-/** @param {SeaPoint} point */
-function openTmapNavigation(point) {
+/** @param {{ lat: number, lon: number, label: string }} target */
+function openTmapNavigation(target) {
   if (isAndroidUa()) {
-    window.location.assign(tmapAndroidIntentUrl(point));
+    window.location.assign(tmapAndroidIntentUrl(target));
     return;
   }
   if (isIosUa()) {
@@ -280,7 +338,7 @@ function openTmapNavigation(point) {
     };
     window.addEventListener("blur", markOpened, { once: true });
     window.addEventListener("pagehide", markOpened, { once: true });
-    window.location.assign(tmapIosRouteScheme(point));
+    window.location.assign(tmapIosRouteScheme(target));
     window.setTimeout(() => {
       if (!opened) window.location.assign(TMAP_APP_STORE);
     }, 1800);
@@ -290,15 +348,175 @@ function openTmapNavigation(point) {
   setStatus("PC에서는 Play 스토어 또는 카카오맵을 이용해 주세요.");
 }
 
-function kakaoMapHref(point) {
-  const name = encodeURIComponent(point.name?.trim() || "포인트");
-  return `https://map.kakao.com/link/to/${name},${point.lat},${point.lon}`;
+/** @param {{ lat: number, lon: number, label: string }} target */
+function kakaoMapHref(target) {
+  const name = encodeURIComponent(String(target.label || "목적지").trim() || "목적지");
+  return `https://map.kakao.com/link/to/${name},${target.lat},${target.lon}`;
 }
 
 /** @param {SeaPoint} point */
 function renderDetailNav(point) {
+  const carTarget = resolveCarNavTarget(point);
   const kakao = $("#detail-nav-kakao");
-  if (kakao) kakao.href = kakaoMapHref(point);
+  if (kakao) kakao.href = kakaoMapHref(carTarget);
+
+  const ephemeral = Boolean(point._ephemeral);
+  const parking = getSavedParking(point);
+  const walkEl = $("#detail-nav-walk");
+  const savedEl = $("#detail-nav-parking-saved");
+  const clearBtn = $("#detail-nav-clear-parking");
+  if (parking) {
+    const dist = haversineMeters(parking.lat, parking.lon, point.lat, point.lon);
+    if (walkEl) {
+      walkEl.textContent = formatWalkFromParking(dist);
+      walkEl.hidden = false;
+    }
+    if (savedEl) {
+      savedEl.textContent = ephemeral ? `공유 주차: ${parking.label}` : `저장한 주차: ${parking.label}`;
+      savedEl.hidden = false;
+    }
+    if (!ephemeral) clearBtn?.removeAttribute("hidden");
+    else clearBtn?.setAttribute("hidden", "");
+  } else {
+    if (walkEl) walkEl.hidden = true;
+    if (savedEl) savedEl.hidden = true;
+    clearBtn?.setAttribute("hidden", "");
+  }
+  $("#detail-parking-nearby")?.toggleAttribute("hidden", false);
+  loadNearbyParkingLots(point, { ephemeral });
+
+  syncDetailMapParkingOverlay(point);
+}
+
+/**
+ * @param {SeaPoint} point
+ * @param {{ title: string, address: string, lat: number, lon: number, distanceM?: number }} item
+ */
+function saveParkingOnPoint(point, item) {
+  if (!point?.id || point._ephemeral) return;
+  const idx = seaPoints.findIndex((p) => p.id === point.id);
+  if (idx < 0) return;
+  const label = item.title + (item.address ? ` · ${item.address}` : "");
+  seaPoints[idx] = {
+    ...seaPoints[idx],
+    parkingLat: item.lat,
+    parkingLon: item.lon,
+    parkingLabel: label.slice(0, 120),
+    updatedAt: new Date().toISOString(),
+  };
+  saveState();
+  const updated = seaPoints[idx];
+  renderDetailNav(updated);
+  setStatus("이 포인트의 주차 위치로 저장했습니다.");
+}
+
+function clearParkingOnActivePoint() {
+  const point = getDetailPoint();
+  if (!point?.id || point._ephemeral) return;
+  const idx = seaPoints.findIndex((p) => p.id === point.id);
+  if (idx < 0) return;
+  const next = { ...seaPoints[idx] };
+  delete next.parkingLat;
+  delete next.parkingLon;
+  delete next.parkingLabel;
+  next.updatedAt = new Date().toISOString();
+  seaPoints[idx] = next;
+  saveState();
+  renderDetailNav(seaPoints[idx]);
+  setStatus("저장한 주차 위치를 지웠습니다.");
+}
+
+/** @param {SeaPoint} point */
+async function loadNearbyParkingLots(point, { ephemeral = false } = {}) {
+  const panel = $("#detail-parking-nearby");
+  const status = $("#detail-parking-nearby-status");
+  const list = $("#detail-parking-nearby-list");
+  if (!panel || !status || !list) return;
+
+  const gen = ++navParkingLoadGen;
+  status.textContent = "근처 주차장을 찾는 중…";
+  list.replaceChildren();
+
+  try {
+    const qs = new URLSearchParams({
+      lat: String(point.lat),
+      lon: String(point.lon),
+      radius: "6000",
+      limit: "5",
+    });
+    const res = await fetch(`/api/parking?${qs}`);
+    const data = await res.json().catch(() => ({}));
+    if (gen !== navParkingLoadGen) return;
+
+    const results = Array.isArray(data.results) ? data.results : [];
+    if (!results.length) {
+      status.textContent =
+        data.hint ||
+        "근처 주차장을 찾지 못했습니다. 지도에 닿는 도로 끝이나 아는 공영주차장을 직접 검색해 주세요.";
+      return;
+    }
+
+    status.textContent = "아래에서 주차장을 골라 저장한 뒤 «주차·도착으로» 길찾기를 눌러 주세요.";
+    list.replaceChildren(
+      ...results.map((item) => {
+        const li = document.createElement("li");
+        li.className = "detail-parking-item";
+        const title = document.createElement("p");
+        title.className = "detail-parking-item-title";
+        title.textContent = item.title || "주차장";
+        const meta = document.createElement("p");
+        meta.className = "detail-parking-item-meta";
+        const distM = Number.isFinite(item.distanceM)
+          ? item.distanceM
+          : Math.round(haversineMeters(point.lat, point.lon, item.lat, item.lon));
+        const walkMin = Number.isFinite(item.walkMin) ? item.walkMin : Math.max(1, Math.ceil(distM / 70));
+        const addr = String(item.address || "").trim();
+        meta.textContent = [
+          `포인트까지 약 ${distM}m · 도보 약 ${walkMin}분`,
+          addr ? addr : "",
+        ]
+          .filter(Boolean)
+          .join(" — ");
+
+        const actions = document.createElement("div");
+        actions.className = "detail-parking-item-actions";
+
+        const navBtn = document.createElement("button");
+        navBtn.type = "button";
+        navBtn.className = "big-btn secondary";
+        navBtn.textContent = "여기로 길찾기";
+        navBtn.addEventListener("click", () => {
+          const target = {
+            lat: item.lat,
+            lon: item.lon,
+            label: item.title || "주차장",
+          };
+          if (isPcUa()) {
+            window.open(kakaoMapHref(target), "_blank", "noopener,noreferrer");
+          } else {
+            openTmapNavigation(target);
+          }
+        });
+
+        actions.append(navBtn);
+
+        if (!ephemeral) {
+          const saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "big-btn primary";
+          saveBtn.textContent = "주차로 저장";
+          saveBtn.addEventListener("click", () => saveParkingOnPoint(point, item));
+          actions.append(saveBtn);
+        }
+
+        li.append(title, meta, actions);
+        return li;
+      })
+    );
+  } catch {
+    if (gen !== navParkingLoadGen) return;
+    status.textContent = "주차장 검색에 실패했습니다. 잠시 후 다시 열어 주세요.";
+  }
 }
 
 async function copyNavText(text, okMsg) {
@@ -331,7 +549,28 @@ function bindDetailNavUi() {
   $("#detail-nav-tmap")?.addEventListener("click", () => {
     const point = getDetailPoint();
     if (!point) return;
-    openTmapNavigation(point);
+    if (!getSavedParking(point)) {
+      setStatus("근처 목록에서 «주차로 저장» 하거나 «여기로 길찾기»를 눌러 주세요.");
+    }
+    openTmapNavigation(resolveCarNavTarget(point));
+  });
+  $("#detail-nav-tmap-point")?.addEventListener("click", () => {
+    const point = getDetailPoint();
+    if (!point) return;
+    const target = {
+      lat: Number(point.lat),
+      lon: Number(point.lon),
+      label: navSearchLabel(point),
+    };
+    openTmapNavigation(target);
+  });
+  $("#detail-nav-clear-parking")?.addEventListener("click", () => clearParkingOnActivePoint());
+
+  const navFold = $("#detail-fold-nav");
+  navFold?.addEventListener("toggle", () => {
+    if (!navFold.open) return;
+    const point = getDetailPoint();
+    if (point) loadNearbyParkingLots(point, { ephemeral: Boolean(point._ephemeral) });
   });
 }
 
@@ -562,6 +801,12 @@ function showDetailView(pointId, opts = {}) {
       q.set("lon", String(Number(point.lon).toFixed(5)));
       q.set("n", point.name);
       if (point.address) q.set("a", point.address);
+      const pk = getSavedParking(point);
+      if (pk) {
+        q.set("pkLat", String(pk.lat.toFixed(5)));
+        q.set("pkLon", String(pk.lon.toFixed(5)));
+        if (pk.label) q.set("pk", pk.label.slice(0, 80));
+      }
       commitSeaRoute({ view: "spot", params: q }, { replace: replaceRoute });
     } else if (activePointId) {
       commitSeaRoute({ view: "point", id: activePointId }, { replace: replaceRoute });
@@ -795,6 +1040,8 @@ function destroyDetailMap() {
     detailMap.remove();
     detailMap = null;
     detailMapMarker = null;
+    detailParkingMarker = null;
+    detailWalkLine = null;
   }
 }
 
@@ -818,7 +1065,41 @@ function initDetailMap(point) {
   }).addTo(detailMap);
   detailMapMarker = L.marker([point.lat, point.lon]).addTo(detailMap);
   detailMapMarker.bindPopup(escapeHtml(point.name)).openPopup();
+  syncDetailMapParkingOverlay(point);
   requestAnimationFrame(() => detailMap?.invalidateSize());
+}
+
+/** @param {SeaPoint} point */
+function syncDetailMapParkingOverlay(point) {
+  if (!detailMap) return;
+  detailParkingMarker?.remove();
+  detailWalkLine?.remove();
+  detailParkingMarker = null;
+  detailWalkLine = null;
+
+  const parking = getSavedParking(point);
+  if (!parking) return;
+
+  detailParkingMarker = L.marker([parking.lat, parking.lon]).addTo(detailMap);
+  detailParkingMarker.bindPopup(escapeHtml(parking.label));
+
+  detailWalkLine = L.polyline(
+    [
+      [parking.lat, parking.lon],
+      [point.lat, point.lon],
+    ],
+    { color: "#1d6fb8", weight: 4, opacity: 0.85, dashArray: "6, 8" }
+  ).addTo(detailMap);
+
+  try {
+    const bounds = L.latLngBounds([
+      [parking.lat, parking.lon],
+      [point.lat, point.lon],
+    ]);
+    detailMap.fitBounds(bounds.pad(0.22), { maxZoom: 16 });
+  } catch {
+    /* ignore */
+  }
 }
 
 function scheduleAddressLookup() {

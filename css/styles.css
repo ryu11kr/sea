@@ -629,6 +629,97 @@ body.sea-link-share-page .sea-wrap {
   box-sizing: border-box;
 }
 
+.detail-nav-walk {
+  margin: 0 0 0.75rem;
+  padding: 0.65rem 0.85rem;
+  font-size: clamp(1.12rem, 4.2vw, 1.28rem);
+  font-weight: 800;
+  line-height: 1.45;
+  color: var(--brand-deep);
+  background: color-mix(in srgb, var(--brand) 12%, var(--bg-raised));
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line));
+  border-radius: 0.75rem;
+}
+
+.detail-nav-parking-saved {
+  margin: 0 0 0.65rem;
+  font-size: 1.05rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.detail-parking-nearby {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px dashed var(--line);
+}
+
+.detail-parking-nearby-title {
+  margin: 0 0 0.35rem;
+  font-size: clamp(1.15rem, 4vw, 1.28rem);
+  font-weight: 800;
+}
+
+.detail-parking-nearby-status {
+  margin: 0 0 0.5rem;
+  font-size: 1.02rem;
+  color: var(--muted);
+}
+
+.detail-parking-nearby-hint {
+  margin: 0.65rem 0 0;
+  font-size: 0.98rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.detail-parking-nearby-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.detail-parking-item {
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--bg-raised);
+}
+
+.detail-parking-item-title {
+  margin: 0 0 0.2rem;
+  font-size: clamp(1.08rem, 3.8vw, 1.18rem);
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.detail-parking-item-meta {
+  margin: 0 0 0.55rem;
+  font-size: 0.98rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.detail-parking-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.detail-parking-item-actions .big-btn {
+  flex: 1 1 8.5rem;
+  min-height: 2.65rem;
+  font-size: 1rem;
+  padding: 0.45rem 0.55rem;
+}
+
+.detail-map-marker-parking {
+  filter: hue-rotate(200deg) saturate(1.2);
+}
+
 /* PC(데스크톱 브라우저): 상세 뷰 — T map 길찾기 숨김 */
 body.sea-pc .detail-nav-note-tmap-only,
 body.sea-pc #detail-nav-tmap {
