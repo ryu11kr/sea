@@ -112,7 +112,8 @@ function dedupeAndRank(list, q, opts = {}) {
   const ranked = out.sort((a, b) => {
     const sa = score(a);
     const sb = score(b);
-    if (hasOrigin && Math.abs(sa - sb) < 30) {
+    if (sa - sb >= 25 || sb - sa >= 25) return sb - sa;
+    if (hasOrigin) {
       const da = haversineKm(originLat, originLon, a.lat, a.lon);
       const db = haversineKm(originLat, originLon, b.lat, b.lon);
       if (da !== db) return da - db;
@@ -155,6 +156,34 @@ async function kakaoSearch(kakaoKey, query, opts = {}) {
   const collected = /** @type {GeoResult[]} */ ([]);
   const errors = /** @type {string[]} */ ([]);
   const roadFocus = Boolean(opts.roadFocus);
+  const originLat = Number(opts.originLat);
+  const originLon = Number(opts.originLon);
+  const hasOrigin = Number.isFinite(originLat) && Number.isFinite(originLon);
+
+  const pushKeywordDocs = (documents) => {
+    for (const d of documents || []) {
+      const addr = String(d.road_address_name || d.address_name || "").trim();
+      collected.push({
+        title: d.place_name,
+        address: addr || d.place_name,
+        lat: Number(d.y),
+        lon: Number(d.x),
+        kind: "place",
+      });
+    }
+  };
+
+  const fetchKeyword = async (extraQuery = "") => {
+    const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(query)}&size=${roadFocus ? 8 : 15}${extraQuery}`;
+    const keyword = await fetch(url, { headers });
+    if (keyword.ok) {
+      const data = await keyword.json();
+      pushKeywordDocs(data.documents);
+    } else {
+      errors.push(`keyword: ${await readKakaoError(keyword)}`);
+    }
+  };
+
   const pushAddressDoc = (d) => {
     const road = d.road_address;
     const land = d.address;
@@ -189,25 +218,10 @@ async function kakaoSearch(kakaoKey, query, opts = {}) {
   }
 
   if (!roadFocus || collected.length === 0) {
-    const keyword = await fetch(
-      `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(query)}&size=${roadFocus ? 8 : 15}`,
-      { headers }
-    );
-    if (keyword.ok) {
-      const data = await keyword.json();
-      for (const d of data.documents || []) {
-        const addr = String(d.road_address_name || d.address_name || "").trim();
-        collected.push({
-          title: d.place_name,
-          address: addr || d.place_name,
-          lat: Number(d.y),
-          lon: Number(d.x),
-          kind: "place",
-        });
-      }
-    } else {
-      errors.push(`keyword: ${await readKakaoError(keyword)}`);
+    if (hasOrigin) {
+      await fetchKeyword(`&x=${originLon}&y=${originLat}&sort=distance&radius=30000`);
     }
+    await fetchKeyword("");
   }
 
   return { results: collected, errors };
@@ -279,6 +293,8 @@ async function searchPlaces(q, kakaoKey, geoOpts = {}) {
     for (const variant of orderedVariants) {
       const { results: part, errors } = await kakaoSearch(kakaoKey, variant, {
         roadFocus: roadFocus && variant === orderedVariants[0],
+        originLat: geoOpts.originLat,
+        originLon: geoOpts.originLon,
       });
       merged.push(...part);
       if (errors.length) kakaoErrors.push(...errors);

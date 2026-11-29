@@ -869,8 +869,10 @@ function focusAfterMapSearchHintClose() {
     return;
   }
   const input = $("#map-search-input");
-  input?.focus();
-  input?.select();
+  if (input) {
+    input.value = "";
+    input.focus();
+  }
 }
 
 function bindMapSearchHintDialog() {
@@ -1402,7 +1404,8 @@ function rankClientGeocodeResults(list, q, origin) {
     .sort((a, b) => {
       const sa = score(a);
       const sb = score(b);
-      if (hasOrigin && Math.abs(sa - sb) < 30) {
+      if (sa - sb >= 25 || sb - sa >= 25) return sb - sa;
+      if (hasOrigin) {
         const da = haversineKmClient(origin.lat, origin.lon, a.lat, a.lon);
         const db = haversineKmClient(origin.lat, origin.lon, b.lat, b.lon);
         if (da !== db) return da - db;
