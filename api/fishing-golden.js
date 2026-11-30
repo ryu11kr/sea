@@ -7,6 +7,7 @@ import {
   fetchDataGoJson,
   normalizeServiceKey,
 } from "./_lib/data-go-khoa.js";
+import { nearestFishingIndexPlace } from "./_lib/fishing-places.js";
 
 const FISHING_ENDPOINT =
   "https://apis.data.go.kr/1192136/fcstFishingv2/GetFcstFishingApiServicev2";
@@ -93,31 +94,15 @@ export default async function handler(req, res) {
       return;
     }
 
-    const catalog = await loadPlaceCatalog(serviceKey, gubun);
-    if (!catalog.ok) {
-      res.status(200).json({
-        configured: true,
-        message: catalog.emptyRows
-          ? "바다낚시지수 응답에 명소 좌표 필드를 찾지 못했습니다. 파서 업데이트가 필요할 수 있습니다."
-          : fishingApiUserMessage(catalog.resultMsg, catalog.resultCode),
-        upstream: { code: catalog.resultCode, http: catalog.httpStatus },
-        days: [],
-        hint:
-          "조석(/api/tide)과 달리 바다낚시지수는 오늘부터 약 7일 예보만 조회됩니다. 날짜는 YYYYMMDD 숫자 8자리.",
-        debugHint: "필드 확인: 같은 URL에 &debug=1 추가",
-        sampleKeys: catalog.sampleKeys,
-        catalogRowCount: catalog.rowCount ?? 0,
-      });
-      return;
-    }
+    const place =
+      nearestFishingIndexPlace(lat, lon, gubun === "선상" ? "선상" : "갯바위") ||
+      pickNearestPlace((await loadPlaceCatalog(serviceKey, gubun)).places, lat, lon);
 
-    const place = pickNearestPlace(catalog.places, lat, lon);
     if (!place) {
       res.status(200).json({
         configured: true,
         message: "가까운 바다낚시지수 명소를 찾지 못했습니다. 조석·일출 추천만 표시됩니다.",
         days: [],
-        upstream: { sampleKeys: catalog.sampleKeys },
       });
       return;
     }
