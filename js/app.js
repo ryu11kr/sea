@@ -25,6 +25,7 @@ import {
   createGoldenDayBlock,
   createGoldenTimeFootnotes,
 } from "./fishing-golden.js";
+import { createFishingSpeciesPanel } from "./fishing-species.js";
 
 const TIDE_FORECAST_DAYS = 3;
 const WEATHER_FORECAST_DAYS = 7;
@@ -613,10 +614,12 @@ function resetDetailDataFolds() {
   const tideRef = $("#detail-fold-tide-ref");
   const tide = $("#detail-fold-tide");
   const weather = $("#detail-fold-weather");
+  const species = $("#detail-fold-fishing-species");
   const nav = $("#detail-fold-nav");
   if (tideRef) tideRef.open = false;
   if (tide) tide.open = false;
   if (weather) weather.open = false;
+  if (species) species.open = false;
   if (nav) nav.open = false;
 }
 
@@ -1399,6 +1402,15 @@ function showDetailLoadingPlaceholders() {
     p.textContent = "주간 날씨를 불러오는 중…";
     weekEl.append(p);
   }
+  const speciesHost = $("#fishing-species-host");
+  if (speciesHost) {
+    speciesHost.replaceChildren();
+    const p = document.createElement("p");
+    p.className = "forecast-loading";
+    p.setAttribute("role", "status");
+    p.textContent = "대상 어종 정보를 불러오는 중…";
+    speciesHost.append(p);
+  }
 }
 
 async function loadDetailData(point) {
@@ -1417,12 +1429,31 @@ async function loadDetailData(point) {
 
   const goldenPayload = buildGoldenTimePayload(tideResults, tideDates, weather, fishingBatch);
   renderTideForecast(tideResults, tideDates, point, goldenPayload);
+  renderFishingSpecies(fishingBatch);
   renderWeather(weather);
+}
+
+/**
+ * @param {Record<string, unknown> | null | undefined} fishingBatch
+ */
+function renderFishingSpecies(fishingBatch) {
+  const host = $("#fishing-species-host");
+  if (!host) return;
+  host.replaceChildren(
+    createFishingSpeciesPanel({
+      configured: Boolean(fishingBatch?.configured),
+      place: fishingBatch?.place || null,
+      gubun: fishingBatch?.gubun,
+      species: fishingBatch?.species || null,
+      sourceLabel: fishingBatch?.sourceLabel,
+    })
+  );
 }
 
 function clearDetailPanels() {
   $("#tide-ref-chart-host")?.replaceChildren();
   $("#tide-forecast-days")?.replaceChildren();
+  $("#fishing-species-host")?.replaceChildren();
   $("#weather-current")?.replaceChildren();
   $("#weather-hourly")?.replaceChildren();
   $("#weather-forecast-days")?.replaceChildren();
@@ -1612,7 +1643,7 @@ function buildGoldenTimePayload(tideResults, dates, weather, fishingBatch) {
       batchDays[index] || batchDays.find((d) => String(d?.date) === ymd) || null;
     let windows = [];
     if (fishingDay?.slots?.length) {
-      windows = goldenWindowsFromFishingApi(fishingDay.slots);
+      windows = goldenWindowsFromFishingApi(fishingDay.slots, sun);
     }
     if (!windows.length) {
       windows = computeCastingWindowsFromTide(tideResults[index]?.items || [], sun);
@@ -1621,7 +1652,7 @@ function buildGoldenTimePayload(tideResults, dates, weather, fishingBatch) {
   }
 
   let sourceNote = anyApi && anySlotWithScore
-    ? "국립해양조사원 바다낚시지수(공공데이터) 기준 — 지수 4 이상 시간대를 우선 표시합니다. 현장·어종·안전은 참고용입니다."
+    ? "바다낚시지수는 국립해양조사원 API의 새벽·오전·오후(대략 6시간 띠)입니다. 아래 시각은 지수 4 이상 띠를 일출·일몰 안에서 잘라 낸 참고 구간이며, 정확한 ‘몇 시’보다 어느 띠가 유리한지 보는 용도입니다."
     : anyApi && !anySlotWithScore
       ? "바다낚시지수는 연결되었으나 이 명소·날짜에 지수 4 이상(좋음 이상) 구간이 없어 조석·일출 참고 시간을 표시합니다. 파고·날씨에 따라 좋음 이상이 드물 수 있습니다."
       : configured && upstreamOkButEmpty

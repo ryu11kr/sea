@@ -1058,6 +1058,58 @@ body.sea-pc #detail-nav-tmap {
   font-size: 0.98rem;
 }
 
+.fishing-species-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.fishing-species-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.fishing-species-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+}
+
+.fishing-species-chip {
+  display: inline-block;
+  padding: 0.35rem 0.65rem;
+  border-radius: 999px;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text);
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(14, 165, 233, 0.28);
+}
+
+.fishing-species-score {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.fishing-species-empty {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.fishing-species-meta,
+.fishing-species-legal,
+.fishing-species-note {
+  margin: 0;
+}
+
 .data-note {
   margin: 0.75rem 0 0;
   font-size: 1.05rem;

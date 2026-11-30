@@ -136,9 +136,10 @@ export function computeCastingWindowsFromTide(items, sun = {}) {
 
 /**
  * @param {{ timeLabel?: string, score?: number, startMin?: number | null, endMin?: number | null, indexLabel?: string, fish?: string }[]} apiSlots
+ * @param {{ sunriseMin?: number | null, sunsetMin?: number | null }} [sun]
  * @returns {GoldenWindow[]}
  */
-export function goldenWindowsFromFishingApi(apiSlots) {
+export function goldenWindowsFromFishingApi(apiSlots, sun = {}) {
   /** @type {GoldenWindow[]} */
   const raw = [];
   for (const row of apiSlots || []) {
@@ -162,17 +163,34 @@ export function goldenWindowsFromFishingApi(apiSlots) {
     bits.push(`지수 ${score}`);
     const label = bits.length ? bits.join(" · ") : `낚시지수 ${score}`;
 
-    raw.push({
-      startMin: range.start,
-      endMin: range.end,
-      label,
-      tier: score >= 5 ? "gold" : "good",
-    });
+    const clipped = clipWindowToDaylight(
+      {
+        startMin: range.start,
+        endMin: range.end,
+        label,
+        tier: score >= 5 ? "gold" : "good",
+      },
+      sun
+    );
+    if (clipped) raw.push(clipped);
   }
   // 바다낚시지수는 새벽/오전/오후처럼 맞닿은 구간이 많아 merge하면 00:00~18:00 한 줄이 됨 → 합치지 않음
   return raw
     .sort((a, b) => a.startMin - b.startMin)
     .filter((w) => w.endMin > w.startMin);
+}
+
+/** API 시간대 띠(최대 6시간)와 일출·일몰 겹치는 구간만 표시 */
+function clipWindowToDaylight(window, sun) {
+  const sunrise = sun.sunriseMin;
+  const sunset = sun.sunsetMin;
+  if (sunrise == null || sunset == null) return window;
+  const dayStart = Math.max(0, sunrise - 20);
+  const dayEnd = Math.min(MIN_PER_DAY, sunset + 20);
+  const start = Math.max(window.startMin, dayStart);
+  const end = Math.min(window.endMin, dayEnd);
+  if (end - start < 40) return null;
+  return { ...window, startMin: start, endMin: end };
 }
 
 /**

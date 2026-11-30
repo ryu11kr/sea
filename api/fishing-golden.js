@@ -54,6 +54,7 @@ export default async function handler(req, res) {
       message:
         "KHOA_SERVICE_KEY 설정 후, 공공데이터포털 「바다낚시지수」 활용승인이 있으면 지수 기반 황금시간을 표시합니다.",
       days: [],
+      species: { date: null, items: [] },
     });
     return;
   }
@@ -103,11 +104,14 @@ export default async function handler(req, res) {
         configured: true,
         message: "가까운 바다낚시지수 명소를 찾지 못했습니다. 조석·일출 추천만 표시됩니다.",
         days: [],
+        species: { date: null, items: [] },
       });
       return;
     }
 
     const days = [];
+    /** @type {{ date: string, items: { name: string, todayMaxScore: number | null }[] } | null} */
+    let species = null;
     for (const ymd of fishingDates) {
       const dayPayload = await fetchSlotsForPlace(serviceKey, gubun, place.name, ymd);
       days.push({
@@ -122,6 +126,9 @@ export default async function handler(req, res) {
               rowCount: dayPayload.rowCount,
             },
       });
+      if (!species?.items?.length && dayPayload.speciesItems.length) {
+        species = { date: ymd, items: dayPayload.speciesItems };
+      }
     }
 
     res.status(200).json({
@@ -130,6 +137,7 @@ export default async function handler(req, res) {
       gubun,
       source: "data.go.kr/fcstFishingv2",
       sourceLabel: "국립해양조사원 바다낚시지수",
+      species: species || { date: fishingDates[0] || null, items: [] },
       days,
     });
   } catch (err) {
@@ -403,22 +411,67 @@ async function fetchSlotsForPlace(serviceKey, gubun, placeName, ymd) {
   if (!result.ok) {
     return {
       slots: [],
+      speciesItems: [],
       resultCode: result.resultCode,
       resultMsg: result.resultMsg,
       sampleKeys: [],
+      rowCount: 0,
     };
   }
 
   const sampleKeys = result.rows[0] ? Object.keys(result.rows[0]) : [];
   const slots = aggregateSlots(result.rows);
+  const speciesItems = aggregateSpeciesFromRows(result.rows);
 
   return {
     slots,
+    speciesItems,
     resultCode: result.resultCode,
     resultMsg: result.resultMsg,
     sampleKeys,
     rowCount: result.rows.length,
   };
+}
+
+/**
+ * 명소별 대상 어종 목록 (오늘 예보 raw 행 기준)
+ * @param {Record<string, unknown>[]} rows
+ */
+function aggregateSpeciesFromRows(rows) {
+  /** @type {Map<string, { name: string, todayMaxScore: number | null }>} */
+  const byName = new Map();
+  for (const row of rows) {
+    const name = String(
+      pickField(row, [
+        "seafsTgfshNm",
+        "seafs_tgfsh_nm",
+        "fish",
+        "fishName",
+        "fishNm",
+        "FISH",
+        "species",
+      ]) || ""
+    ).trim();
+    if (!name || name === "-" || name === "—") continue;
+    const score = parseFishingScore(
+      pickField(row, ["totalIndex", "TOTAL_INDEX", "fishingScore", "score", "fishingIndex"])
+    );
+    const prev = byName.get(name);
+    const todayMaxScore = Number.isFinite(score) ? score : null;
+    if (!prev) {
+      byName.set(name, { name, todayMaxScore });
+      continue;
+    }
+    if (todayMaxScore != null && (prev.todayMaxScore == null || todayMaxScore > prev.todayMaxScore)) {
+      byName.set(name, { name, todayMaxScore });
+    }
+  }
+  return [...byName.values()].sort((a, b) => {
+    const sa = a.todayMaxScore ?? 0;
+    const sb = b.todayMaxScore ?? 0;
+    if (sb !== sa) return sb - sa;
+    return a.name.localeCompare(b.name, "ko");
+  });
 }
 
 /**
