@@ -68,17 +68,45 @@ export default async function handler(req, res) {
       : [formatYmdSeoul(new Date())];
 
   const fishingDates = normalizeFishingDateList(dateList);
+  const debugMode = queryFirst(q.debug) === "1";
 
   try {
+    if (debugMode) {
+      const catalogYmd = formatYmdSeoul(new Date());
+      const probe = await fetchDataGoJson(FISHING_ENDPOINT, serviceKey, {
+        type: "json",
+        gubun,
+        reqDate: catalogYmd,
+        pageNo: "1",
+        numOfRows: "5",
+        include: "lat,lot",
+      });
+      const sample = probe.rows.slice(0, 2).map((row) => redactRow(row));
+      res.status(200).json({
+        configured: true,
+        debug: true,
+        upstream: { code: probe.resultCode, msg: probe.resultMsg, http: probe.httpStatus, rowCount: probe.rows.length },
+        sampleKeys: probe.rows[0] ? Object.keys(probe.rows[0]) : [],
+        sample,
+        placesParsed: [...placesFromRows(probe.rows).keys()],
+      });
+      return;
+    }
+
     const catalog = await loadPlaceCatalog(serviceKey, gubun);
     if (!catalog.ok) {
       res.status(200).json({
         configured: true,
-        message: fishingApiUserMessage(catalog.resultMsg, catalog.resultCode),
+        message: catalog.emptyRows
+          ? "바다낚시지수 응답에 명소 좌표 필드를 찾지 못했습니다. 파서 업데이트가 필요할 수 있습니다."
+          : fishingApiUserMessage(catalog.resultMsg, catalog.resultCode),
         upstream: { code: catalog.resultCode, http: catalog.httpStatus },
         days: [],
         hint:
           "조석(/api/tide)과 달리 바다낚시지수는 오늘부터 약 7일 예보만 조회됩니다. 날짜는 YYYYMMDD 숫자 8자리.",
+        debugHint: "필드 확인: 같은 URL에 &debug=1 추가",
+        sampleKeys: catalog.sampleKeys,
+        catalogRowCount: catalog.rowCount ?? 0,
       });
       return;
     }
@@ -221,9 +249,9 @@ async function loadPlaceCatalog(serviceKey, gubun) {
   const catalogYmd = formatYmdSeoul(new Date());
   /** @type {Record<string, string>[]} */
   const paramSets = [
-    { type: "json", gubun, reqDate: catalogYmd, pageNo: "1", numOfRows: "120", include: "lat,lot" },
-    { type: "json", gubun, reqDate: catalogYmd, pageNo: "1", numOfRows: "120" },
-    { type: "json", gubun, reqDate: catalogYmd, pageNo: "1", numOfRows: "50", include: "lat,lot" },
+    { type: "json", gubun, reqDate: catalogYmd, pageNo: "1", numOfRows: "300", include: "lat,lot" },
+    { type: "json", gubun, reqDate: catalogYmd, pageNo: "1", numOfRows: "300" },
+    { type: "json", gubun, reqDate: catalogYmd, pageNo: "1", numOfRows: "100", include: "lat,lot" },
   ];
 
   let last = {
@@ -234,13 +262,16 @@ async function loadPlaceCatalog(serviceKey, gubun) {
     rows: [],
   };
 
+  /** @type {Record<string, unknown>[]} */
+  let bestRows = [];
+
   for (const params of paramSets) {
     const result = await fetchDataGoJson(FISHING_ENDPOINT, serviceKey, params);
-    last = result;
+    last = { ...result, ok: result.ok, rows: result.rows };
     if (!result.ok) continue;
+    if (result.rows.length > bestRows.length) bestRows = result.rows;
 
-    /** @type {Map<string, { name: string, lat: number, lon: number }>} */
-    const places = placesFromRows(result.rows);
+    let places = placesFromRows(result.rows);
     if (places.size > 0) {
       const sampleKeys = result.rows[0] ? Object.keys(result.rows[0]) : [];
       placeCatalogCache = { at: now, gubun, places, sampleKeys };
@@ -248,14 +279,80 @@ async function loadPlaceCatalog(serviceKey, gubun) {
     }
   }
 
+  if (bestRows.length > 0) {
+    const places = await placesFromNamesOnly(serviceKey, gubun, catalogYmd, bestRows);
+    if (places.size > 0) {
+      const sampleKeys = bestRows[0] ? Object.keys(bestRows[0]) : [];
+      placeCatalogCache = { at: now, gubun, places, sampleKeys };
+      return { ok: true, places, sampleKeys };
+    }
+  }
+
+  const rowCount = bestRows.length || last.rows?.length || 0;
   return {
     ok: false,
     places: new Map(),
     resultCode: last.resultCode,
     resultMsg: last.resultMsg,
     httpStatus: last.httpStatus,
-    sampleKeys: last.rows[0] ? Object.keys(last.rows[0]) : [],
+    sampleKeys: bestRows[0] ? Object.keys(bestRows[0]) : last.rows[0] ? Object.keys(last.rows[0]) : [],
+    rowCount,
+    emptyRows: rowCount > 0,
   };
+}
+
+/**
+ * 목록 응답에 좌표가 없을 때: placeName만 모아 1건 조회해 lat/lot 확보
+ * @param {Record<string, unknown>[]} rows
+ */
+async function placesFromNamesOnly(serviceKey, gubun, catalogYmd, rows) {
+  /** @type {Map<string, { name: string, lat: number, lon: number }>} */
+  const places = new Map();
+  const names = [];
+  for (const row of rows) {
+    const name = placeNameFromRow(row);
+    if (name && !names.includes(name)) names.push(name);
+  }
+
+  const tryNames = names.slice(0, 24);
+  const BATCH = 4;
+  for (let i = 0; i < tryNames.length; i += BATCH) {
+    const chunk = tryNames.slice(i, i + BATCH);
+    await Promise.all(
+      chunk.map(async (name) => {
+        const probe = await fetchDataGoJson(FISHING_ENDPOINT, serviceKey, {
+          type: "json",
+          gubun,
+          reqDate: catalogYmd,
+          placeName: name,
+          pageNo: "1",
+          numOfRows: "5",
+          include: "lat,lot",
+        });
+        if (!probe.ok || !probe.rows.length) return;
+
+        for (const row of probe.rows) {
+          const coords = placeCoordsFromRow(row);
+          const rowName = placeNameFromRow(row) || name;
+          if (coords && rowName && !places.has(rowName)) {
+            places.set(rowName, { name: rowName, lat: coords.lat, lon: coords.lon });
+          }
+        }
+      })
+    );
+    if (places.size >= 30) break;
+  }
+  return places;
+}
+
+/** @param {Record<string, unknown>} row */
+function redactRow(row) {
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  for (const [k, v] of Object.entries(row)) {
+    out[k] = v;
+  }
+  return out;
 }
 
 /**
@@ -444,26 +541,100 @@ function formatBand(startMin, endMin) {
  * @param {Record<string, unknown>} row
  */
 function placeNameFromRow(row) {
-  return String(
-    pickField(row, ["placeName", "place_name", "PLC_NM", "plcNm", "name", "spotName"]) || ""
-  ).trim();
+  const direct = pickField(row, [
+    "placeName",
+    "place_name",
+    "PLC_NM",
+    "plcNm",
+    "plcName",
+    "spotName",
+    "name",
+    "fishingPlace",
+    "fishing_place",
+    "장소명",
+    "지명",
+    "포인트명",
+  ]);
+  if (direct) return String(direct).trim();
+  return pickFieldByKeyHint(row, ["place", "plc", "spot", "name", "장소", "지명", "명소"], (k) =>
+    /score|index|fish|time|date|gubun|구분|어종|시간|지수|점수/i.test(k)
+  );
 }
 
 /**
  * @param {Record<string, unknown>} row
  */
 function placeCoordsFromRow(row) {
-  const lat = toNumber(pickField(row, ["lat", "LAT", "latitude", "wdLat", "wd_lat"]));
-  const lon = toNumber(
-    pickField(row, ["lot", "lon", "LOT", "LON", "longitude", "wdLot", "wd_lot"])
+  let lat = toNumber(
+    pickField(row, [
+      "lat",
+      "LAT",
+      "latitude",
+      "Latitude",
+      "wdLat",
+      "wd_lat",
+      "wgsLat",
+      "wgs_lat",
+      "위도",
+    ])
   );
+  let lon = toNumber(
+    pickField(row, [
+      "lot",
+      "lon",
+      "LOT",
+      "LON",
+      "longitude",
+      "Longitude",
+      "wdLot",
+      "wd_lot",
+      "wgsLon",
+      "wgs_lon",
+      "경도",
+    ])
+  );
+
+  if (!Number.isFinite(lat)) {
+    lat = toNumber(pickFieldByKeyHint(row, ["lat", "위도"], () => false));
+  }
+  if (!Number.isFinite(lon)) {
+    lon = toNumber(
+      pickFieldByKeyHint(row, ["lon", "lot", "lng", "경도"], (k) => /plat|flat|isolat/i.test(k))
+    );
+  }
+
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   return { lat, lon };
 }
 
 function pickField(row, keys) {
   for (const k of keys) {
     if (row[k] != null && row[k] !== "") return row[k];
+  }
+  const lower = Object.fromEntries(
+    Object.keys(row).map((key) => [key.toLowerCase(), key])
+  );
+  for (const k of keys) {
+    const hit = lower[String(k).toLowerCase()];
+    if (hit && row[hit] != null && row[hit] !== "") return row[hit];
+  }
+  return undefined;
+}
+
+/**
+ * @param {Record<string, unknown>} row
+ * @param {string[]} hints
+ * @param {(key: string) => boolean} [rejectKey]
+ */
+function pickFieldByKeyHint(row, hints, rejectKey = () => false) {
+  for (const [key, val] of Object.entries(row)) {
+    if (val == null || val === "") continue;
+    if (rejectKey(key)) continue;
+    const kl = key.toLowerCase();
+    if (hints.some((h) => kl.includes(String(h).toLowerCase()))) {
+      return val;
+    }
   }
   return undefined;
 }
