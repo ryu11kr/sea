@@ -4,6 +4,8 @@ import { solarToLunarKr } from "./lunar-kr.js";
 const LUNAR_DAY_MULJJE = {
   8: "jogeum",
   23: "jogeum",
+  9: "musi",
+  24: "musi",
   10: 1,
   25: 1,
   11: 2,
@@ -52,6 +54,7 @@ const KOR_MUL_NAMES = [
 /** @type {{ days: number[], kor: string, num: number | null }[]} */
 export const TIDE_REF_ROWS = [
   { days: [8, 23], kor: "조금", num: null },
+  { days: [9, 24], kor: "무시", num: null },
   { days: [10, 25], kor: "한물", num: 1 },
   { days: [11, 26], kor: "두물", num: 2 },
   { days: [12, 27], kor: "세물", num: 3 },
@@ -121,6 +124,7 @@ export function solarToLunar(date) {
 export function muljjeFromLunarDay(lunarDay) {
   const v = LUNAR_DAY_MULJJE[lunarDay];
   if (v === "jogeum") return { kor: "조금", num: null };
+  if (v === "musi") return { kor: "무시", num: null };
   if (typeof v === "number" && v >= 1 && v <= 13) {
     return { kor: KOR_MUL_NAMES[v] || `${v}물`, num: v };
   }
@@ -180,19 +184,8 @@ function appendLunarDaysCell(parent, days, highlightLunarDay) {
 /**
  * @param {number} highlightLunarDay 오늘 음력 일 (기준표 하이라이트)
  */
+/** 상세 화면 `#tide-ref-chart-host`에 넣을 음력 물때 이름표 본문 */
 export function buildTideRefChart(highlightLunarDay) {
-  const details = document.createElement("details");
-  details.className = "tide-ref-chart detail-fold";
-  details.open = true;
-
-  const summary = document.createElement("summary");
-  summary.className = "tide-ref-summary detail-fold-summary";
-  const summaryText = document.createElement("span");
-  summaryText.className = "tide-ref-summary-label";
-  summaryText.textContent = "물때 이름표 (음력 참고)";
-  summary.append(summaryText);
-  details.append(summary);
-
   const wrap = document.createElement("div");
   wrap.className = "tide-ref-wrap";
 
@@ -226,6 +219,5 @@ export function buildTideRefChart(highlightLunarDay) {
   }
   table.append(tbody);
   wrap.append(table);
-  details.append(wrap);
-  return details;
+  return wrap;
 }

@@ -44,7 +44,7 @@ npx vercel dev
 
 | 변수 | 설명 |
 |------|------|
-| `KHOA_SERVICE_KEY` | KHOA 조석 예보 (서버 `/api/tide` 프록시) |
+| `KHOA_SERVICE_KEY` | KHOA 조석 (`/api/tide`) · **바다낚시지수** (`/api/fishing-golden`, [활용신청 별도](./메뉴얼-바다낚시지수.md)) |
 | `KAKAO_REST_KEY` | 주소 검색·역지오코딩 (`/api/geocode`). 없으면 Nominatim 폴백 |
 
 ## 배포

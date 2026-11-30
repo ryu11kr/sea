@@ -10,6 +10,7 @@ const APP_SHELL = [
   "./css/styles.css",
   "./js/app.js",
   "./js/tide-muljje.js",
+  "./js/fishing-golden.js",
   "./js/lunar-kr.js",
   "./js/sea-routes.js",
   "./js/pwa-update.js",

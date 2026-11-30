@@ -328,14 +328,35 @@
         ></div>
 
         <details
+          id="detail-fold-tide-ref"
+          class="detail-fold detail-data-fold tide-ref-chart"
+          aria-labelledby="tide-ref-heading"
+        >
+          <summary id="tide-ref-heading" class="detail-fold-summary">물때 이름표 (음력 참고)</summary>
+          <div class="detail-fold-body">
+            <div id="tide-ref-chart-host" class="tide-ref-chart-host"></div>
+          </div>
+        </details>
+
+        <details
           id="detail-fold-tide"
           class="detail-fold detail-data-fold"
-          open
           aria-labelledby="tide-heading"
         >
           <summary id="tide-heading" class="detail-fold-summary">물때 (3일)</summary>
           <div class="detail-fold-body">
             <div id="tide-forecast-days" class="forecast-days"></div>
+          </div>
+        </details>
+
+        <details
+          id="detail-fold-golden"
+          class="detail-fold detail-data-fold"
+          aria-labelledby="golden-heading"
+        >
+          <summary id="golden-heading" class="detail-fold-summary">포인트 황금시간</summary>
+          <div class="detail-fold-body">
+            <div id="golden-time-days" class="forecast-days golden-time-days"></div>
           </div>
         </details>
 

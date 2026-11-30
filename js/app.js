@@ -18,6 +18,12 @@ import {
   formatLunarParen,
   buildTideRefChart,
 } from "./tide-muljje.js";
+import {
+  computeCastingWindowsFromTide,
+  goldenWindowsFromFishingApi,
+  parseSunriseSunsetMinutes,
+  renderGoldenTimeForecast,
+} from "./fishing-golden.js";
 
 const TIDE_FORECAST_DAYS = 3;
 const WEATHER_FORECAST_DAYS = 7;
@@ -601,12 +607,16 @@ function collapseDetailPointManage() {
   if (el) el.open = false;
 }
 
-/** 상세 화면 진입·포인트 전환 시 물때만 펼치고 날씨·길찾기는 접음 */
+/** 상세 화면 진입·포인트 전환 시 데이터 접이 영역은 모두 접음 */
 function resetDetailDataFolds() {
+  const tideRef = $("#detail-fold-tide-ref");
   const tide = $("#detail-fold-tide");
+  const golden = $("#detail-fold-golden");
   const weather = $("#detail-fold-weather");
   const nav = $("#detail-fold-nav");
-  if (tide) tide.open = true;
+  if (tideRef) tideRef.open = false;
+  if (tide) tide.open = false;
+  if (golden) golden.open = false;
   if (weather) weather.open = false;
   if (nav) nav.open = false;
 }
@@ -1372,6 +1382,15 @@ function showDetailLoadingPlaceholders() {
     p.textContent = "물때 정보를 불러오는 중…";
     tideEl.append(p);
   }
+  const goldenEl = $("#golden-time-days");
+  if (goldenEl) {
+    goldenEl.replaceChildren();
+    const p = document.createElement("p");
+    p.className = "forecast-loading";
+    p.setAttribute("role", "status");
+    p.textContent = "황금시간을 계산하는 중…";
+    goldenEl.append(p);
+  }
   const cur = $("#weather-current");
   if (cur) {
     cur.replaceChildren();
@@ -1398,22 +1417,26 @@ async function loadDetailData(point) {
 
   setStatus("물때·날씨 불러오는 중…");
   const tideDates = Array.from({ length: TIDE_FORECAST_DAYS }, (_, i) => addDays(new Date(), i));
-  const [tideResults, weather] = await Promise.all([
-    fetchTideDays(
-      point.lat,
-      point.lon,
-      tideDates.map((d) => formatYmd(d))
-    ),
+  const ymds = tideDates.map((d) => formatYmd(d));
+  const [tideResults, weather, fishingBatch] = await Promise.all([
+    fetchTideDays(point.lat, point.lon, ymds),
     fetchWeather(point.lat, point.lon).catch(() => null),
+    fetchFishingGoldenBatch(point.lat, point.lon, ymds).catch(() => null),
   ]);
   setStatus("");
 
   renderTideForecast(tideResults, tideDates, point);
+  renderGoldenTimeForecast(
+    buildGoldenTimePayload(tideResults, tideDates, weather, fishingBatch),
+    $("#golden-time-days")
+  );
   renderWeather(weather);
 }
 
 function clearDetailPanels() {
+  $("#tide-ref-chart-host")?.replaceChildren();
   $("#tide-forecast-days")?.replaceChildren();
+  $("#golden-time-days")?.replaceChildren();
   $("#weather-current")?.replaceChildren();
   $("#weather-hourly")?.replaceChildren();
   $("#weather-forecast-days")?.replaceChildren();
@@ -1491,12 +1514,19 @@ function makeTideSlotLi(row) {
   return li;
 }
 
+function renderTideRefChart(highlightLunarDay) {
+  const host = $("#tide-ref-chart-host");
+  if (!host) return;
+  host.replaceChildren(buildTideRefChart(highlightLunarDay));
+}
+
 function renderTideForecast(tideResults, dates, point) {
   const container = $("#tide-forecast-days");
   if (!container) return;
 
   const todayLunar = solarToLunar(dates[0]);
-  const nodes = [buildTideRefChart(todayLunar?.day ?? 0)];
+  renderTideRefChart(todayLunar?.day ?? 0);
+  const nodes = [];
 
   for (let index = 0; index < tideResults.length; index++) {
     const data = tideResults[index];
@@ -1551,6 +1581,76 @@ function renderTideForecast(tideResults, dates, point) {
   }
 
   container.replaceChildren(...nodes);
+}
+
+function buildGoldenTimePayload(tideResults, dates, weather, fishingBatch) {
+  const batchDays = fishingBatch?.days || [];
+  const refPlace = fishingBatch?.place;
+  const configured = Boolean(fishingBatch?.configured);
+  const apiHits = batchDays.filter((d) => (d?.slots || []).length);
+  const anyApi = apiHits.length > 0;
+
+  /** @type {Parameters<typeof renderGoldenTimeForecast>[0]["days"]} */
+  const days = [];
+
+  for (let index = 0; index < dates.length; index++) {
+    const date = dates[index];
+    const ymd = formatYmd(date);
+    const iso = ymd.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+    const sunRow = weather?.sunByDay?.[index];
+    const sun = parseSunriseSunsetMinutes(iso, sunRow?.sunrise, sunRow?.sunset);
+    const fishingDay =
+      batchDays[index] || batchDays.find((d) => String(d?.date) === ymd) || null;
+    let windows = [];
+    if (fishingDay?.slots?.length) {
+      windows = goldenWindowsFromFishingApi(fishingDay.slots);
+    }
+    if (!windows.length) {
+      windows = computeCastingWindowsFromTide(tideResults[index]?.items || [], sun);
+    }
+    const lunar = solarToLunar(date);
+    const dayLabel = index === 0 ? "오늘" : index === 1 ? "내일" : formatKoreanDate(date);
+    days.push({
+      date,
+      dayLabel,
+      dateLabel: formatKoreanDate(date),
+      lunarParen: formatLunarParen(lunar),
+      windows,
+    });
+  }
+
+  let sourceNote = anyApi
+    ? "국립해양조사원 바다낚시지수(공공데이터) 기준 — 지수 4 이상 시간대를 우선 표시합니다. 현장·어종·안전은 참고용입니다."
+    : configured
+      ? "바다낚시지수는 연결되었으나 이 명소·날짜에 지수 4 이상 구간이 없어 조석·일출 참고 시간을 표시합니다."
+      : "등록 좌표 기준 조석(만조·간조)과 일출·일몰 참고 시간입니다. Vercel KHOA 키·바다낚시지수 승인 후 지수가 표시됩니다.";
+
+  let placeNote = "";
+  if (refPlace?.name) {
+    const dist = refPlace.distanceKm ?? "?";
+    placeNote = `바다낚시지수 기준 명소: ${refPlace.name} (약 ${dist}km)`;
+    if (Number(refPlace.distanceKm) > 50) {
+      placeNote += " · 등록 위치와 멀 수 있으니 명소 거리를 확인하세요.";
+    }
+  }
+
+  return { days, sourceNote, placeNote };
+}
+
+async function fetchFishingGoldenBatch(lat, lon, ymds) {
+  const dates = (ymds || []).filter(Boolean).slice(0, TIDE_FORECAST_DAYS);
+  if (!dates.length) return null;
+  const qs = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+    dates: dates.join(","),
+  });
+  try {
+    const res = await fetch(`/api/fishing-golden?${qs}`);
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
 }
 
 function renderWeather(data) {
@@ -1785,7 +1885,7 @@ async function fetchWeather(lat, lon) {
   );
   url.searchParams.set(
     "daily",
-    "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+    "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
   );
   url.searchParams.set("hourly", "temperature_2m,weather_code");
   url.searchParams.set("forecast_days", String(WEATHER_FORECAST_DAYS));
@@ -1819,6 +1919,12 @@ async function fetchWeather(lat, lon) {
     }));
 
   const dailyTimes = w.daily?.time || [];
+  const sunrises = w.daily?.sunrise || [];
+  const sunsets = w.daily?.sunset || [];
+  const sunByDay = dailyTimes.map((t, i) => ({
+    sunrise: sunrises[i],
+    sunset: sunsets[i],
+  }));
   const daily = dailyTimes.map((t, i) => {
     const d = new Date(t);
     const codeDay = w.daily?.weather_code?.[i] ?? 0;
@@ -1838,6 +1944,7 @@ async function fetchWeather(lat, lon) {
       wind: Math.round((w.current?.wind_speed_10m ?? 0) * 10) / 10,
       humidity: w.current?.relative_humidity_2m,
     },
+    sunByDay,
     daily,
     marine: {
       wave: m.current?.wave_height != null ? Math.round(m.current.wave_height * 10) / 10 : null,
