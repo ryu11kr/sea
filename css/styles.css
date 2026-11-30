@@ -125,7 +125,7 @@ body.sea-link-share-page .sea-wrap {
 
 .app-guide {
   margin: 0 0 1.15rem;
-  padding: 0.85rem 1rem;
+  padding: 0.85rem 0;
   font-size: clamp(1.1rem, 4.2vw, 1.22rem);
   line-height: 1.62;
   text-align: center;
