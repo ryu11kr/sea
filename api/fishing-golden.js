@@ -442,6 +442,8 @@ function aggregateSlots(rows) {
 function mapRowToSlot(row) {
   const score = toNumber(
     pickField(row, [
+      "totalIndex",
+      "TOTAL_INDEX",
       "fishingScore",
       "FISHING_SCORE",
       "fishing_score",
@@ -452,8 +454,10 @@ function mapRowToSlot(row) {
       "idx",
     ])
   );
-  const timeLabel = String(
+  let timeLabel = String(
     pickField(row, [
+      "tdlvHrCn",
+      "TDLV_HR_CN",
       "timeZone",
       "time_zone",
       "TIME_ZONE",
@@ -466,6 +470,10 @@ function mapRowToSlot(row) {
       "TM",
     ]) || ""
   ).trim();
+  if (!timeLabel) {
+    const noonCd = String(pickField(row, ["predcNoonSeCd", "predc_noon_se_cd"]) || "").trim();
+    if (noonCd) timeLabel = noonSeCdToLabel(noonCd);
+  }
 
   const startHour = toNumber(
     pickField(row, ["startHour", "bgngHour", "stHour", "start_hr", "bgng_hr", "BEGIN_HOUR"])
@@ -499,7 +507,17 @@ function mapRowToSlot(row) {
     pickField(row, ["index", "indexNm", "INDEX", "fishingIndex", "fishing_index"]) || ""
   ).trim();
   const fish = String(
-    pickField(row, ["fish", "fishName", "fishNm", "FISH", "species", "fishKnd", "fish_knd"]) || ""
+    pickField(row, [
+      "seafsTgfshNm",
+      "seafs_tgfsh_nm",
+      "fish",
+      "fishName",
+      "fishNm",
+      "FISH",
+      "species",
+      "fishKnd",
+      "fish_knd",
+    ]) || ""
   ).trim();
 
   return {
@@ -525,8 +543,21 @@ function formatBand(startMin, endMin) {
 /**
  * @param {Record<string, unknown>} row
  */
+function noonSeCdToLabel(cd) {
+  const map = {
+    "1": "새벽",
+    "2": "오전",
+    "3": "오후",
+    "4": "저녁",
+    "5": "밤",
+  };
+  return map[String(cd).trim()] || `시간대 ${cd}`;
+}
+
 function placeNameFromRow(row) {
   const direct = pickField(row, [
+    "seafsPstnNm",
+    "seafs_pstn_nm",
     "placeName",
     "place_name",
     "PLC_NM",

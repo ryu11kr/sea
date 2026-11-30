@@ -370,6 +370,9 @@ function buildUserMessage(detail) {
     const keys = (sampleKeys || []).join(", ");
     return `조회는 성공(00)했으나 만조·간조 추출 실패 (${surveyRows}건). 필드: ${keys || "?"}`;
   }
+  if (surveyCode === "40" || /TEMPORARILY_UNAVAILABLE/i.test(String(surveyMsg))) {
+    return "제주 등 해당 관측소가 공공데이터 측에서 일시 중단(코드 40)입니다. 잠시 후 다시 조회하거나, 다른 날·다른 지역에서 비교해 보세요. 물때첩·키 문제가 아닙니다.";
+  }
   if (surveyMsg) {
     return `공공데이터: [${surveyCode || "?"}] ${surveyMsg}`;
   }
