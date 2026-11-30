@@ -432,7 +432,10 @@ function aggregateSlots(rows) {
   for (const row of rows) {
     const slot = mapRowToSlot(row);
     if (!slot || !Number.isFinite(slot.score)) continue;
-    const key = `${slot.timeLabel}|${slot.startMin ?? ""}|${slot.endMin ?? ""}`;
+    const key =
+      slot.startMin != null && slot.endMin != null
+        ? `${slot.startMin}|${slot.endMin}`
+        : `${slot.timeLabel}|${slot.startMin ?? ""}|${slot.endMin ?? ""}`;
     const prev = byKey.get(key);
     if (!prev || slot.score > prev.score) {
       byKey.set(key, slot);
@@ -479,9 +482,15 @@ function mapRowToSlot(row) {
       "TM",
     ]) || ""
   ).trim();
-  if (noonCd && (!timeLabel || !parseTimeBandFromLabel(timeLabel))) {
+  const tideNote =
+    timeLabel && !parseTimeBandFromLabel(timeLabel) && /물|조기|간조|만조/.test(timeLabel)
+      ? timeLabel
+      : "";
+  if (noonCd) {
     const bandLabel = noonSeCdToLabel(noonCd);
-    timeLabel = bandLabel ? `${bandLabel}${timeLabel ? ` · ${timeLabel}` : ""}` : timeLabel;
+    if (bandLabel) {
+      timeLabel = tideNote ? `${bandLabel} · ${tideNote}` : bandLabel;
+    }
   }
 
   const startHour = toNumber(
@@ -560,26 +569,48 @@ function formatBand(startMin, endMin) {
  * @param {Record<string, unknown>} row
  */
 function noonSeCdToLabel(cd) {
-  const map = {
-    "1": "새벽",
-    "2": "오전",
-    "3": "오후",
-    "4": "저녁",
-    "5": "밤",
-  };
-  return map[String(cd).trim()] || `시간대 ${cd}`;
+  const key = normalizeNoonPeriodKey(cd);
+  if (!key) return "";
+  const labels = ["새벽", "오전", "오후", "저녁", "밤"];
+  return labels[key - 1] || "";
 }
 
 /** @returns {[number, number] | null} predcNoonSeCd → 대략적 시각(분) */
 function noonSeCdToBlock(cd) {
-  const map = {
-    "1": [0, 360],
-    "2": [360, 720],
-    "3": [720, 1080],
-    "4": [1080, 1260],
-    "5": [1260, 1440],
+  const key = normalizeNoonPeriodKey(cd);
+  if (!key) return null;
+  const blocks = [
+    [0, 360],
+    [360, 720],
+    [720, 1080],
+    [1080, 1260],
+    [1260, 1440],
+  ];
+  return blocks[key - 1] || null;
+}
+
+/**
+ * API는 1~5 코드 또는 한글(오전·오후 등)을 섞어 내려옴
+ * @param {unknown} cd
+ * @returns {number | null} 1~5
+ */
+function normalizeNoonPeriodKey(cd) {
+  const raw = String(cd ?? "").trim();
+  if (!raw) return null;
+  if (/^[1-5]$/.test(raw)) return Number(raw);
+  const aliases = {
+    일: 1,
+    이: 2,
+    삼: 3,
+    사: 4,
+    오: 5,
+    새벽: 1,
+    오전: 2,
+    오후: 3,
+    저녁: 4,
+    밤: 5,
   };
-  return map[String(cd).trim()] || null;
+  return aliases[raw] ?? null;
 }
 
 function placeNameFromRow(row) {

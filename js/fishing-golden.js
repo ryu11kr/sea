@@ -188,6 +188,27 @@ function parseApiTimeBand(text) {
   }
   const single = parseTimeToMinutes(s);
   if (single != null) return { start: single, end: Math.min(single + 3 * 60, MIN_PER_DAY) };
+  const daypart = parseKoreanDaypartBand(s);
+  if (daypart) return daypart;
+  return null;
+}
+
+/**
+ * predcNoonSeCd 한글·시간대 라벨 (tdlvHrCn=조기명만 있을 때)
+ * @param {string} text
+ */
+function parseKoreanDaypartBand(text) {
+  const parts = [
+    { re: /새벽/, start: 0, end: 360 },
+    { re: /오전/, start: 360, end: 720 },
+    { re: /오후/, start: 720, end: 1080 },
+    { re: /저녁/, start: 1080, end: 1260 },
+    { re: /밤/, start: 1260, end: 1440 },
+    { re: /(?:^|[\s·])일(?:[\s·]|$)/, start: 0, end: 360 },
+  ];
+  for (const p of parts) {
+    if (p.re.test(text)) return { start: p.start, end: p.end };
+  }
   return null;
 }
 
