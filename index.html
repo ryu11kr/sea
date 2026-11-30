@@ -56,6 +56,14 @@
 
 
     <link rel="manifest" href="./manifest.webmanifest" />
+    <script>
+      window.__pwaDeferredInstall = null;
+      window.addEventListener("beforeinstallprompt", function (event) {
+        event.preventDefault();
+        window.__pwaDeferredInstall = event;
+        window.dispatchEvent(new Event("pwa-install-available"));
+      });
+    </script>
     <link rel="icon" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link
@@ -472,6 +480,21 @@
       <h2 id="map-search-hint-title" class="dialog-title">검색 결과 없음</h2>
       <p id="map-search-hint-body" class="dialog-help"></p>
       <button type="button" id="map-search-hint-ok" class="big-btn primary">다시 검색</button>
+    </dialog>
+
+    <dialog
+      id="pwa-install-guide-dialog"
+      class="add-time-dialog sea-share-hint-dialog pwa-install-guide-dialog"
+      aria-labelledby="pwa-install-guide-title"
+      aria-describedby="pwa-install-guide-body"
+    >
+      <h2 id="pwa-install-guide-title" class="dialog-title">앱 설치 안내</h2>
+      <p id="pwa-install-guide-body" class="dialog-help">
+        앱을 설치하신 경우에는 브라우저 대신 <strong>설치된 앱</strong>에서 서비스를 이용하시길 권장합니다.
+      </p>
+      <div class="dialog-actions">
+        <button type="button" id="pwa-install-guide-ok" class="big-btn primary">확인</button>
+      </div>
     </dialog>
 
     <script

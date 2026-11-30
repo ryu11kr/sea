@@ -1415,7 +1415,8 @@ body.sea-pc #detail-nav-tmap {
 }
 
 .sea-share-hint-dialog,
-.map-search-hint-dialog {
+.map-search-hint-dialog,
+.pwa-install-guide-dialog {
   width: min(22rem, calc(100% - 1.5rem));
 }
 
