@@ -67,15 +67,18 @@ export default async function handler(req, res) {
       ? [reqDate]
       : [formatYmdSeoul(new Date())];
 
+  const fishingDates = normalizeFishingDateList(dateList);
+
   try {
-    const refYmd = dateList[0];
-    const catalog = await loadPlaceCatalog(serviceKey, gubun, refYmd);
+    const catalog = await loadPlaceCatalog(serviceKey, gubun);
     if (!catalog.ok) {
       res.status(200).json({
         configured: true,
-        message: catalog.resultMsg || "바다낚시지수 목록을 가져오지 못했습니다.",
+        message: fishingApiUserMessage(catalog.resultMsg, catalog.resultCode),
         upstream: { code: catalog.resultCode, http: catalog.httpStatus },
         days: [],
+        hint:
+          "조석(/api/tide)과 달리 바다낚시지수는 오늘부터 약 7일 예보만 조회됩니다. 날짜는 YYYYMMDD 숫자 8자리.",
       });
       return;
     }
@@ -92,7 +95,7 @@ export default async function handler(req, res) {
     }
 
     const days = [];
-    for (const ymd of dateList) {
+    for (const ymd of fishingDates) {
       const dayPayload = await fetchSlotsForPlace(serviceKey, gubun, place.name, ymd);
       days.push({
         date: ymd,
@@ -119,6 +122,55 @@ export default async function handler(req, res) {
       days: [],
     });
   }
+}
+
+/** 바다낚시지수용: 오늘~6일만 (조석과 달리 장기·과거 날짜 불가) */
+function normalizeFishingDateList(dateList) {
+  const today = formatYmdSeoul(new Date());
+  const allowed = (dateList || []).filter((d) => isYmdWithinFishingWindow(d, today));
+  if (allowed.length) return allowed.slice(0, 3);
+  return [today, addYmdDays(today, 1), addYmdDays(today, 2)];
+}
+
+function isYmdWithinFishingWindow(ymd, todayYmd) {
+  if (!/^\d{8}$/.test(String(ymd))) return false;
+  const diff = ymdDiffDays(todayYmd, ymd);
+  return diff >= 0 && diff <= 6;
+}
+
+function ymdDiffDays(fromYmd, toYmd) {
+  const a = ymdToDate(fromYmd);
+  const b = ymdToDate(toYmd);
+  if (!a || !b) return 999;
+  return Math.round((b - a) / 86400000);
+}
+
+function ymdToDate(ymd) {
+  const s = String(ymd);
+  if (s.length !== 8) return null;
+  const y = Number(s.slice(0, 4));
+  const m = Number(s.slice(4, 6));
+  const d = Number(s.slice(6, 8));
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function addYmdDays(ymd, days) {
+  const dt = ymdToDate(ymd);
+  if (!dt) return ymd;
+  dt.setUTCDate(dt.getUTCDate() + days);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}${m}${d}`;
+}
+
+function fishingApiUserMessage(resultMsg, resultCode) {
+  const msg = String(resultMsg || "").trim();
+  if (/NODATA|NO_DATA|03/.test(`${msg}${resultCode}`)) {
+    return "바다낚시지수: 해당 날짜·조건에 데이터가 없습니다. 오늘~7일·갯바위 기준이며 조석 API와 날짜 범위가 다릅니다.";
+  }
+  if (msg) return msg;
+  return "바다낚시지수 목록을 가져오지 못했습니다.";
 }
 
 function formatYmdSeoul(d) {
@@ -155,9 +207,8 @@ function haversineKm(lat1, lon1, lat2, lon2) {
 /**
  * @param {string} serviceKey
  * @param {string} gubun
- * @param {string} ymd
  */
-async function loadPlaceCatalog(serviceKey, gubun, ymd) {
+async function loadPlaceCatalog(serviceKey, gubun) {
   const now = Date.now();
   if (
     placeCatalogCache &&
@@ -167,30 +218,53 @@ async function loadPlaceCatalog(serviceKey, gubun, ymd) {
     return { ok: true, places: placeCatalogCache.places, sampleKeys: placeCatalogCache.sampleKeys };
   }
 
-  const params = {
-    type: "json",
-    gubun,
-    reqDate: ymd,
-    pageNo: "1",
-    numOfRows: "300",
-    include: "lat,lot",
+  const catalogYmd = formatYmdSeoul(new Date());
+  /** @type {Record<string, string>[]} */
+  const paramSets = [
+    { type: "json", gubun, reqDate: catalogYmd, pageNo: "1", numOfRows: "120", include: "lat,lot" },
+    { type: "json", gubun, reqDate: catalogYmd, pageNo: "1", numOfRows: "120" },
+    { type: "json", gubun, reqDate: catalogYmd, pageNo: "1", numOfRows: "50", include: "lat,lot" },
+  ];
+
+  let last = {
+    ok: false,
+    resultCode: "",
+    resultMsg: "",
+    httpStatus: 0,
+    rows: [],
   };
 
-  const result = await fetchDataGoJson(FISHING_ENDPOINT, serviceKey, params);
-  if (!result.ok) {
-    return {
-      ok: false,
-      places: new Map(),
-      resultCode: result.resultCode,
-      resultMsg: result.resultMsg,
-      httpStatus: result.httpStatus,
-      sampleKeys: [],
-    };
+  for (const params of paramSets) {
+    const result = await fetchDataGoJson(FISHING_ENDPOINT, serviceKey, params);
+    last = result;
+    if (!result.ok) continue;
+
+    /** @type {Map<string, { name: string, lat: number, lon: number }>} */
+    const places = placesFromRows(result.rows);
+    if (places.size > 0) {
+      const sampleKeys = result.rows[0] ? Object.keys(result.rows[0]) : [];
+      placeCatalogCache = { at: now, gubun, places, sampleKeys };
+      return { ok: true, places, sampleKeys };
+    }
   }
 
+  return {
+    ok: false,
+    places: new Map(),
+    resultCode: last.resultCode,
+    resultMsg: last.resultMsg,
+    httpStatus: last.httpStatus,
+    sampleKeys: last.rows[0] ? Object.keys(last.rows[0]) : [],
+  };
+}
+
+/**
+ * @param {Record<string, unknown>[]} rows
+ */
+function placesFromRows(rows) {
   /** @type {Map<string, { name: string, lat: number, lon: number }>} */
   const places = new Map();
-  for (const row of result.rows) {
+  for (const row of rows) {
     const coords = placeCoordsFromRow(row);
     const name = placeNameFromRow(row);
     if (!coords || !name) continue;
@@ -198,11 +272,7 @@ async function loadPlaceCatalog(serviceKey, gubun, ymd) {
       places.set(name, { name, lat: coords.lat, lon: coords.lon });
     }
   }
-
-  const sampleKeys = result.rows[0] ? Object.keys(result.rows[0]) : [];
-  placeCatalogCache = { at: now, gubun, places, sampleKeys };
-
-  return { ok: true, places, sampleKeys };
+  return places;
 }
 
 /**

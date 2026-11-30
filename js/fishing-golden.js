@@ -254,43 +254,41 @@ function renderWindowList(windows) {
 }
 
 /**
- * @param {{
- *   days: {
- *     date: Date,
- *     dayLabel: string,
- *     dateLabel: string,
- *     lunarParen?: string,
- *     windows: GoldenWindow[],
- *   }[],
- *   sourceNote: string,
- *   placeNote?: string,
- * }} payload
- * @param {HTMLElement | null} container
+ * 물때(3일) 각 날짜 카드 하단용
+ * @param {GoldenWindow[]} windows
  */
-export function renderGoldenTimeForecast(payload, container) {
-  if (!container) return;
-  container.replaceChildren();
+export function createGoldenDayBlock(windows) {
+  const section = document.createElement("section");
+  section.className = "forecast-day-golden";
+  section.setAttribute("aria-label", "포인트 황금시간");
 
-  const cap = document.createElement("p");
-  cap.className = "golden-time-lede data-note";
-  cap.textContent = payload.sourceNote;
-  container.append(cap);
+  const title = document.createElement("h5");
+  title.className = "forecast-day-golden-title";
+  title.textContent = "포인트 황금시간";
+  section.append(title);
+  section.append(renderWindowList(windows));
+  return section;
+}
 
-  if (payload.placeNote) {
+/**
+ * 물때(3일) 블록 맨 아래 안내 (전체 3일 공통)
+ * @returns {HTMLElement | null}
+ */
+export function createGoldenTimeFootnotes(sourceNote, placeNote) {
+  if (!sourceNote && !placeNote) return null;
+  const wrap = document.createElement("div");
+  wrap.className = "golden-time-footnotes";
+  if (sourceNote) {
+    const cap = document.createElement("p");
+    cap.className = "golden-time-lede data-note";
+    cap.textContent = sourceNote;
+    wrap.append(cap);
+  }
+  if (placeNote) {
     const place = document.createElement("p");
     place.className = "golden-time-place data-note";
-    place.textContent = payload.placeNote;
-    container.append(place);
+    place.textContent = placeNote;
+    wrap.append(place);
   }
-
-  for (const day of payload.days) {
-    const article = document.createElement("article");
-    article.className = "forecast-day golden-time-day";
-    const heading = document.createElement("h4");
-    heading.className = "forecast-day-title";
-    heading.textContent = `${day.dayLabel} · ${day.dateLabel}${day.lunarParen || ""}`;
-    article.append(heading);
-    article.append(renderWindowList(day.windows));
-    container.append(article);
-  }
+  return wrap;
 }

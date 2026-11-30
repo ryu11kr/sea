@@ -22,7 +22,8 @@ import {
   computeCastingWindowsFromTide,
   goldenWindowsFromFishingApi,
   parseSunriseSunsetMinutes,
-  renderGoldenTimeForecast,
+  createGoldenDayBlock,
+  createGoldenTimeFootnotes,
 } from "./fishing-golden.js";
 
 const TIDE_FORECAST_DAYS = 3;
@@ -611,12 +612,10 @@ function collapseDetailPointManage() {
 function resetDetailDataFolds() {
   const tideRef = $("#detail-fold-tide-ref");
   const tide = $("#detail-fold-tide");
-  const golden = $("#detail-fold-golden");
   const weather = $("#detail-fold-weather");
   const nav = $("#detail-fold-nav");
   if (tideRef) tideRef.open = false;
   if (tide) tide.open = false;
-  if (golden) golden.open = false;
   if (weather) weather.open = false;
   if (nav) nav.open = false;
 }
@@ -1382,15 +1381,6 @@ function showDetailLoadingPlaceholders() {
     p.textContent = "물때 정보를 불러오는 중…";
     tideEl.append(p);
   }
-  const goldenEl = $("#golden-time-days");
-  if (goldenEl) {
-    goldenEl.replaceChildren();
-    const p = document.createElement("p");
-    p.className = "forecast-loading";
-    p.setAttribute("role", "status");
-    p.textContent = "황금시간을 계산하는 중…";
-    goldenEl.append(p);
-  }
   const cur = $("#weather-current");
   if (cur) {
     cur.replaceChildren();
@@ -1425,18 +1415,14 @@ async function loadDetailData(point) {
   ]);
   setStatus("");
 
-  renderTideForecast(tideResults, tideDates, point);
-  renderGoldenTimeForecast(
-    buildGoldenTimePayload(tideResults, tideDates, weather, fishingBatch),
-    $("#golden-time-days")
-  );
+  const goldenPayload = buildGoldenTimePayload(tideResults, tideDates, weather, fishingBatch);
+  renderTideForecast(tideResults, tideDates, point, goldenPayload);
   renderWeather(weather);
 }
 
 function clearDetailPanels() {
   $("#tide-ref-chart-host")?.replaceChildren();
   $("#tide-forecast-days")?.replaceChildren();
-  $("#golden-time-days")?.replaceChildren();
   $("#weather-current")?.replaceChildren();
   $("#weather-hourly")?.replaceChildren();
   $("#weather-forecast-days")?.replaceChildren();
@@ -1520,13 +1506,14 @@ function renderTideRefChart(highlightLunarDay) {
   host.replaceChildren(buildTideRefChart(highlightLunarDay));
 }
 
-function renderTideForecast(tideResults, dates, point) {
+function renderTideForecast(tideResults, dates, point, goldenPayload) {
   const container = $("#tide-forecast-days");
   if (!container) return;
 
   const todayLunar = solarToLunar(dates[0]);
   renderTideRefChart(todayLunar?.day ?? 0);
   const nodes = [];
+  const goldenDays = goldenPayload?.days || [];
 
   for (let index = 0; index < tideResults.length; index++) {
     const data = tideResults[index];
@@ -1547,6 +1534,7 @@ function renderTideForecast(tideResults, dates, point) {
     if (!data) {
       phase.textContent = "물때 정보를 불러오지 못했습니다.";
       article.append(phase);
+      appendGoldenToDayArticle(article, goldenDays[index]);
       nodes.push(article);
       continue;
     }
@@ -1577,10 +1565,22 @@ function renderTideForecast(tideResults, dates, point) {
       article.append(noteEl);
     }
 
+    appendGoldenToDayArticle(article, goldenDays[index]);
     nodes.push(article);
   }
 
   container.replaceChildren(...nodes);
+  const footnotes = createGoldenTimeFootnotes(
+    goldenPayload?.sourceNote,
+    goldenPayload?.placeNote
+  );
+  if (footnotes) container.append(footnotes);
+}
+
+/** @param {HTMLElement} article */
+function appendGoldenToDayArticle(article, goldenDay) {
+  if (!goldenDay) return;
+  article.append(createGoldenDayBlock(goldenDay.windows || []));
 }
 
 function buildGoldenTimePayload(tideResults, dates, weather, fishingBatch) {
@@ -1590,7 +1590,7 @@ function buildGoldenTimePayload(tideResults, dates, weather, fishingBatch) {
   const apiHits = batchDays.filter((d) => (d?.slots || []).length);
   const anyApi = apiHits.length > 0;
 
-  /** @type {Parameters<typeof renderGoldenTimeForecast>[0]["days"]} */
+  /** @type {{ windows: import("./fishing-golden.js").GoldenWindow[] }[]} */
   const days = [];
 
   for (let index = 0; index < dates.length; index++) {
@@ -1608,15 +1608,7 @@ function buildGoldenTimePayload(tideResults, dates, weather, fishingBatch) {
     if (!windows.length) {
       windows = computeCastingWindowsFromTide(tideResults[index]?.items || [], sun);
     }
-    const lunar = solarToLunar(date);
-    const dayLabel = index === 0 ? "오늘" : index === 1 ? "내일" : formatKoreanDate(date);
-    days.push({
-      date,
-      dayLabel,
-      dateLabel: formatKoreanDate(date),
-      lunarParen: formatLunarParen(lunar),
-      windows,
-    });
+    days.push({ windows });
   }
 
   let sourceNote = anyApi

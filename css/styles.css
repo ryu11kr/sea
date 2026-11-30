@@ -991,6 +991,23 @@ body.sea-pc #detail-nav-tmap {
   color: var(--brand-deep);
 }
 
+.forecast-day-golden {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--line);
+}
+
+.forecast-day-golden-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--brand-deep);
+}
+
+.golden-time-footnotes {
+  margin-top: 0.65rem;
+}
+
 .golden-time-lede,
 .golden-time-place {
   margin: 0 0 0.75rem;

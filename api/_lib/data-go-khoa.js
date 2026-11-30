@@ -32,15 +32,27 @@ export function serviceKeyVariants(raw) {
   return out;
 }
 
-export async function fetchDataGoText(url, userAgent = "sea.uxpwa.com/1.0 (data-go)") {
-  const upstream = await fetch(url, {
-    headers: {
-      Accept: "application/json, text/xml, */*",
-      "User-Agent": userAgent,
-    },
-  });
-  const text = await upstream.text();
-  return { text, status: upstream.status };
+export async function fetchDataGoText(url, userAgent = "sea.uxpwa.com/1.0 (data-go)", timeoutMs = 12000) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const upstream = await fetch(url, {
+      headers: {
+        Accept: "application/json, text/xml, */*",
+        "User-Agent": userAgent,
+      },
+      signal: ac.signal,
+    });
+    const text = await upstream.text();
+    return { text, status: upstream.status };
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      return { text: "", status: 504 };
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function normalizeDataGoRoot(raw) {
