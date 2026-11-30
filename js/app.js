@@ -1589,6 +1589,15 @@ function buildGoldenTimePayload(tideResults, dates, weather, fishingBatch) {
   const configured = Boolean(fishingBatch?.configured);
   const apiHits = batchDays.filter((d) => (d?.slots || []).length);
   const anyApi = apiHits.length > 0;
+  const upstreamOkButEmpty = batchDays.some(
+    (d) =>
+      !d?.slots?.length &&
+      (d?.upstream?.code === "00" || /NORMAL/i.test(String(d?.upstream?.msg || ""))) &&
+      (d?.upstream?.rowCount ?? 0) > 0
+  );
+  const anySlotWithScore = apiHits.some((d) =>
+    (d.slots || []).some((s) => Number(s?.score) >= 4)
+  );
 
   /** @type {{ windows: import("./fishing-golden.js").GoldenWindow[] }[]} */
   const days = [];
@@ -1611,11 +1620,15 @@ function buildGoldenTimePayload(tideResults, dates, weather, fishingBatch) {
     days.push({ windows });
   }
 
-  let sourceNote = anyApi
+  let sourceNote = anyApi && anySlotWithScore
     ? "국립해양조사원 바다낚시지수(공공데이터) 기준 — 지수 4 이상 시간대를 우선 표시합니다. 현장·어종·안전은 참고용입니다."
-    : configured
-      ? "바다낚시지수는 연결되었으나 이 명소·날짜에 지수 4 이상 구간이 없어 조석·일출 참고 시간을 표시합니다."
-      : "등록 좌표 기준 조석(만조·간조)과 일출·일몰 참고 시간입니다. Vercel KHOA 키·바다낚시지수 승인 후 지수가 표시됩니다.";
+    : anyApi && !anySlotWithScore
+      ? "바다낚시지수는 연결되었으나 이 명소·날짜에 지수 4 이상(좋음 이상) 구간이 없어 조석·일출 참고 시간을 표시합니다. 파고·날씨에 따라 좋음 이상이 드물 수 있습니다."
+      : configured && upstreamOkButEmpty
+        ? "바다낚시지수 원본은 받았으나 해석에 실패했습니다. 앱 업데이트·재배포 후 다시 확인해 주세요. 지금은 조석·일출 참고 시간을 표시합니다."
+        : configured
+          ? "바다낚시지수는 연결되었으나 이 명소·날짜 데이터가 없어 조석·일출 참고 시간을 표시합니다."
+          : "등록 좌표 기준 조석(만조·간조)과 일출·일몰 참고 시간입니다. Vercel KHOA 키·바다낚시지수 승인 후 지수가 표시됩니다.";
 
   let placeNote = "";
   if (refPlace?.name) {

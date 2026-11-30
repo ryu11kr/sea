@@ -115,7 +115,12 @@ export default async function handler(req, res) {
         slots: dayPayload.slots,
         upstream: dayPayload.slots.length
           ? undefined
-          : { code: dayPayload.resultCode, msg: dayPayload.resultMsg, sampleKeys: dayPayload.sampleKeys },
+          : {
+              code: dayPayload.resultCode,
+              msg: dayPayload.resultMsg,
+              sampleKeys: dayPayload.sampleKeys,
+              rowCount: dayPayload.rowCount,
+            },
       });
     }
 
@@ -412,6 +417,7 @@ async function fetchSlotsForPlace(serviceKey, gubun, placeName, ymd) {
     resultCode: result.resultCode,
     resultMsg: result.resultMsg,
     sampleKeys,
+    rowCount: result.rows.length,
   };
 }
 
@@ -440,7 +446,7 @@ function aggregateSlots(rows) {
  * @param {Record<string, unknown>} row
  */
 function mapRowToSlot(row) {
-  const score = toNumber(
+  const score = parseFishingScore(
     pickField(row, [
       "totalIndex",
       "TOTAL_INDEX",
@@ -454,6 +460,9 @@ function mapRowToSlot(row) {
       "idx",
     ])
   );
+  const noonCd = String(
+    pickField(row, ["predcNoonSeCd", "predc_noon_se_cd", "PRED_NOON_SE_CD"]) || ""
+  ).trim();
   let timeLabel = String(
     pickField(row, [
       "tdlvHrCn",
@@ -470,9 +479,9 @@ function mapRowToSlot(row) {
       "TM",
     ]) || ""
   ).trim();
-  if (!timeLabel) {
-    const noonCd = String(pickField(row, ["predcNoonSeCd", "predc_noon_se_cd"]) || "").trim();
-    if (noonCd) timeLabel = noonSeCdToLabel(noonCd);
+  if (noonCd && (!timeLabel || !parseTimeBandFromLabel(timeLabel))) {
+    const bandLabel = noonSeCdToLabel(noonCd);
+    timeLabel = bandLabel ? `${bandLabel}${timeLabel ? ` · ${timeLabel}` : ""}` : timeLabel;
   }
 
   const startHour = toNumber(
@@ -496,6 +505,13 @@ function mapRowToSlot(row) {
     const code = pickField(row, ["timeCd", "time_cd", "TIME_CD", "timeCode"]);
     if (startMin == null && code != null) {
       const block = threeHourBlockFromCode(code);
+      if (block) {
+        startMin = block[0];
+        endMin = block[1];
+      }
+    }
+    if (startMin == null && noonCd) {
+      const block = noonSeCdToBlock(noonCd);
       if (block) {
         startMin = block[0];
         endMin = block[1];
@@ -552,6 +568,18 @@ function noonSeCdToLabel(cd) {
     "5": "밤",
   };
   return map[String(cd).trim()] || `시간대 ${cd}`;
+}
+
+/** @returns {[number, number] | null} predcNoonSeCd → 대략적 시각(분) */
+function noonSeCdToBlock(cd) {
+  const map = {
+    "1": [0, 360],
+    "2": [360, 720],
+    "3": [720, 1080],
+    "4": [1080, 1260],
+    "5": [1260, 1440],
+  };
+  return map[String(cd).trim()] || null;
 }
 
 function placeNameFromRow(row) {
@@ -658,6 +686,29 @@ function pickFieldByKeyHint(row, hints, rejectKey = () => false) {
 function toNumber(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+/** @param {unknown} raw */
+function parseFishingScore(raw) {
+  if (raw == null || raw === "") return NaN;
+  const n = toNumber(raw);
+  if (n != null) {
+    if (n >= 1 && n <= 5) return Math.round(n);
+    if (n > 5 && n <= 10) return Math.round(n);
+    if (n > 10 && n <= 100) return Math.min(5, Math.max(1, Math.round(n / 20)));
+  }
+  const s = String(raw).replace(/\s+/g, "");
+  const gradeMap = [
+    ["매우좋음", 5],
+    ["매우나쁨", 1],
+    ["좋음", 4],
+    ["보통", 3],
+    ["나쁨", 2],
+  ];
+  for (const [word, val] of gradeMap) {
+    if (s.includes(word)) return val;
+  }
+  return NaN;
 }
 
 /** @returns {[number, number] | null} */
