@@ -1638,11 +1638,14 @@ function buildGoldenTimePayload(tideResults, dates, weather, fishingBatch) {
 }
 
 async function fetchFishingGoldenBatch(lat, lon, ymds) {
+  const plat = Number(lat);
+  const plon = Number(lon);
+  if (!Number.isFinite(plat) || !Number.isFinite(plon)) return null;
   const dates = (ymds || []).filter(Boolean).slice(0, TIDE_FORECAST_DAYS);
   if (!dates.length) return null;
   const qs = new URLSearchParams({
-    lat: String(lat),
-    lon: String(lon),
+    lat: String(plat),
+    lon: String(plon),
     dates: dates.join(","),
   });
   try {

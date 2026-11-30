@@ -21,14 +21,25 @@ export default async function handler(req, res) {
     return;
   }
 
-  const lat = Number(req.query.lat);
-  const lon = Number(req.query.lon);
-  const gubun = String(req.query.gubun || "갯바위").trim() || "갯바위";
-  const reqDate = String(req.query.date || "").replace(/-/g, "");
-  const datesParam = String(req.query.dates || "").trim();
+  const q = mergeRequestQuery(req);
+  const lat = parseCoord(q, ["lat", "latitude", "y"]);
+  const lon = parseCoord(q, ["lon", "longitude", "lot", "x"]);
+  const gubun = String(queryFirst(q.gubun) || "갯바위").trim() || "갯바위";
+  const reqDate = String(queryFirst(q.date) || "").replace(/-/g, "");
+  const datesParam = String(queryFirst(q.dates) || "").trim();
 
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    res.status(400).json({ error: "invalid_params", need: "lat, lon" });
+    res.status(400).json({
+      error: "invalid_params",
+      need: "lat, lon",
+      hint: "위도·경도는 반드시 숫자(소수 가능)입니다. 예: lat=35.158&lon=129.160",
+      example:
+        "/api/fishing-golden?lat=35.158&lon=129.160&dates=20251130,20251201,20251202",
+      received: {
+        lat: queryFirst(q.lat) ?? null,
+        lon: queryFirst(q.lon) ?? null,
+      },
+    });
     return;
   }
 
@@ -412,6 +423,45 @@ function threeHourBlockFromCode(code) {
 /**
  * @param {string} text
  */
+/**
+ * @param {import("http").IncomingMessage & { query?: Record<string, string | string[] | undefined>; url?: string }} req
+ */
+function mergeRequestQuery(req) {
+  /** @type {Record<string, string | string[] | undefined>} */
+  const out = { ...(req.query || {}) };
+  const rawUrl = req.url || "";
+  try {
+    const path = rawUrl.startsWith("http") ? rawUrl : `http://127.0.0.1${rawUrl}`;
+    const u = new URL(path);
+    u.searchParams.forEach((value, key) => {
+      if (out[key] == null || out[key] === "") out[key] = value;
+    });
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
+
+function queryFirst(v) {
+  if (v == null || v === "") return undefined;
+  if (Array.isArray(v)) return v[0];
+  return String(v);
+}
+
+/**
+ * @param {Record<string, string | string[] | undefined>} q
+ * @param {string[]} keys
+ */
+function parseCoord(q, keys) {
+  for (const key of keys) {
+    const raw = queryFirst(q[key]);
+    if (raw == null || raw === "") continue;
+    const n = Number(String(raw).trim().replace(/,/g, ""));
+    if (Number.isFinite(n)) return n;
+  }
+  return NaN;
+}
+
 function parseTimeBandFromLabel(text) {
   if (!text) return null;
   const s = String(text).trim();
