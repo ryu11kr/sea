@@ -2,7 +2,6 @@
 
 const APP_VERSION_SEEN_KEY = "sea-app-version-seen-build";
 const APP_UPDATE_COMPLETE_KEY = "sea-show-update-complete";
-const APP_SILENT_RELOAD_BUILD_KEY = "sea-silent-reload-build";
 
 let registration = null;
 let reloadOnControllerChange = false;
@@ -76,21 +75,32 @@ function maybeShowAppUpdateCompleteDialog() {
   }
 }
 
-async function fetchAppVersionMeta() {
-  for (const path of ["/api/app-version", "./version.json"]) {
-    try {
-      const response = await fetch(`${path}?t=${Date.now()}`, {
-        cache: "no-store",
-        headers: { "Cache-Control": "no-cache" },
-      });
-      if (!response.ok) continue;
-      const data = await response.json();
-      if (data?.build != null) return data;
-    } catch {
-      /* ignore */
-    }
+async function fetchJsonMeta(path) {
+  try {
+    const response = await fetch(`${path}?t=${Date.now()}`, {
+      cache: "no-store",
+      headers: { "Cache-Control": "no-cache" },
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data?.build != null ? data : null;
+  } catch {
+    return null;
   }
-  return null;
+}
+
+/** version.json(정적)과 /api/app-version을 맞춰 빌드·updatedAt 불일치로 배너가 안 뜨는 것을 막습니다. */
+async function fetchAppVersionMeta() {
+  const fileMeta = await fetchJsonMeta("./version.json");
+  const apiMeta = await fetchJsonMeta("/api/app-version");
+
+  if (fileMeta && apiMeta) {
+    if (Number(fileMeta.build) !== Number(apiMeta.build)) {
+      return { ...apiMeta, ...fileMeta, build: fileMeta.build };
+    }
+    return { ...fileMeta, ...apiMeta };
+  }
+  return fileMeta || apiMeta;
 }
 
 function readSeenAppVersion() {
@@ -178,16 +188,6 @@ function serverVersionIsNewer(meta, seen) {
   return Number(meta.build) !== Number(seen.build);
 }
 
-/** 업데이트 버튼으로 최신 빌드를 이미 승인했는지 */
-function userAcknowledgedLatest(serverMeta, seen) {
-  if (!serverMeta?.build || !seen?.build) return false;
-  if (Number(seen.build) > Number(serverMeta.build)) return true;
-  if (Number(seen.build) < Number(serverMeta.build)) return false;
-  if (serverMeta.commitSha && seen.commitSha) return seen.commitSha === serverMeta.commitSha;
-  if (serverMeta.updatedAt && seen.updatedAt) return seen.updatedAt === serverMeta.updatedAt;
-  return true;
-}
-
 /** 화면에 로드된 deploy-version이 서버와 같으면 이미 최신 콘텐츠 */
 function pageBundleIsCurrent(serverMeta) {
   if (!serverMeta?.build) return false;
@@ -212,20 +212,16 @@ function shouldPromptAppUpdate(serverMeta) {
     return serverVersionIsNewer(serverMeta, seen);
   }
 
-  // 업데이트 직후: seen은 최신인데 HTML/SW만 잠깐 늦으면 배너 무한 반복 → 승인 빌드면 더 이상 띄우지 않음
-  if (userAcknowledgedLatest(serverMeta, seen)) return false;
-
   const controllerBuild = getControllerBuild();
   if (controllerBuild && Number(serverMeta.build) > controllerBuild) return true;
 
   if (pageBundleIsCurrent(serverMeta)) return false;
   if (pageBundleIsStale(serverMeta)) return true;
-  if (!seen) return true;
+  if (!seen) return false;
   return serverVersionIsNewer(serverMeta, seen);
 }
 
 function showAppUpdateBanner(meta) {
-  if (!shouldPromptAppUpdate(meta)) return;
   const banner = document.querySelector("#app-update-banner");
   if (banner && !banner.hidden) return;
   if (banner) {
@@ -235,26 +231,6 @@ function showAppUpdateBanner(meta) {
     if (meta?.commitSha) banner.dataset.pendingSha = meta.commitSha;
   }
   syncServiceWorker().catch(() => {});
-}
-
-function maybeSilentHardReloadForStaleBundle(serverMeta) {
-  if (!serverMeta?.build || isLocalDevHost()) return;
-  const seen = readSeenAppVersion();
-  if (!userAcknowledgedLatest(serverMeta, seen)) return;
-  if (pageBundleIsCurrent(serverMeta)) return;
-  try {
-    if (sessionStorage.getItem(APP_SILENT_RELOAD_BUILD_KEY) === String(serverMeta.build)) return;
-    sessionStorage.setItem(APP_SILENT_RELOAD_BUILD_KEY, String(serverMeta.build));
-  } catch {
-    return;
-  }
-  const url = new URL(location.href);
-  const hash = url.hash;
-  url.search = "";
-  url.searchParams.set("v", String(serverMeta.build));
-  url.searchParams.set("fresh", "1");
-  url.hash = hash;
-  location.replace(url.href);
 }
 
 async function bootstrapAppVersionCheck() {
@@ -271,8 +247,6 @@ async function bootstrapAppVersionCheck() {
     if (serverVersionIsNewer(meta, seen)) showAppUpdateBanner(meta);
     return;
   }
-
-  maybeSilentHardReloadForStaleBundle(meta);
 
   if (shouldPromptAppUpdate(meta)) {
     showAppUpdateBanner(meta);
