@@ -152,6 +152,11 @@ export function goldenWindowsFromFishingApi(apiSlots) {
     if (!range) continue;
 
     const bits = [];
+    const tl = String(row.timeLabel || "").trim();
+    if (tl) {
+      const head = tl.split("·")[0].trim();
+      if (head && !/^\d{1,2}:\d{2}/.test(head)) bits.push(head);
+    }
     if (row.fish) bits.push(row.fish);
     if (row.indexLabel) bits.push(row.indexLabel);
     bits.push(`지수 ${score}`);
@@ -164,7 +169,10 @@ export function goldenWindowsFromFishingApi(apiSlots) {
       tier: score >= 5 ? "gold" : "good",
     });
   }
-  return mergeWindows(raw);
+  // 바다낚시지수는 새벽/오전/오후처럼 맞닿은 구간이 많아 merge하면 00:00~18:00 한 줄이 됨 → 합치지 않음
+  return raw
+    .sort((a, b) => a.startMin - b.startMin)
+    .filter((w) => w.endMin > w.startMin);
 }
 
 /**
