@@ -240,8 +240,9 @@ body.sea-link-share-page .sea-wrap {
 }
 
 .point-list-order-btn:disabled {
-  opacity: 0.28;
+  /* opacity: 0.28; */
   cursor: default;
+  color:#a6ddf8
 }
 
 .point-list-btn strong {

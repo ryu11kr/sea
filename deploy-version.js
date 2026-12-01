@@ -1,1 +1,1 @@
-window.SEA_DEPLOY_VERSION={"build":122,"cacheName":"sea-tide-122","label":"빌드 122","updatedAt":"2026-12-01T02:56:41.5574648Z"};
+window.SEA_DEPLOY_VERSION={"build":124,"cacheName":"sea-tide-124","label":"빌드 124","updatedAt":"2026-12-01T07:42:01.9187638Z"};
