@@ -387,14 +387,18 @@ export default async function handler(req, res) {
         );
         const data = await r.json();
         const doc = data.documents?.[0];
+        const roadOnly = kakaoFormatAddressLine(doc?.road_address, null);
+        const landOnly = String(doc?.address?.address_name || "").trim();
         const addr =
+          roadOnly ||
           kakaoFormatAddressLine(doc?.road_address, doc?.address) ||
+          landOnly ||
           `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`;
         res.status(200).json({
           provider: "kakao",
           address: addr,
-          roadAddress: kakaoFormatAddressLine(doc?.road_address, null) || null,
-          landAddress: String(doc?.address?.address_name || "").trim() || null,
+          roadAddress: roadOnly || null,
+          landAddress: landOnly || null,
         });
         return;
       }

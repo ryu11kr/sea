@@ -265,10 +265,12 @@ function bindUi() {
   $("#btn-detail-map-recenter")?.addEventListener("click", () => recenterDetailMapToPoint());
   bindMapSearchHintDialog();
   bindMapSearchResultsScroll();
-  $("#btn-save-point")?.addEventListener("click", () => savePointFromMap());
+  $("#btn-save-point")?.addEventListener("click", () => {
+    savePointFromMap().catch(() => {});
+  });
   $("#point-save-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
-    savePointFromMap();
+    savePointFromMap().catch(() => {});
   });
   $("#point-name-input")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -867,7 +869,23 @@ function showDetailView(pointId, opts = {}) {
   $("#view-app-share")?.setAttribute("hidden", "");
   $("#view-detail")?.removeAttribute("hidden");
   $("#detail-point-name").textContent = point.name;
-  $("#detail-address").textContent = point.address || `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
+  const addrEl = $("#detail-address");
+  if (addrEl) {
+    addrEl.textContent = pointNeedsRoadAddressResolve(point.address)
+      ? "주소 확인 중…"
+      : point.address || `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
+  }
+  if (point._ephemeral) {
+    void fetchGeocode({ lat: point.lat, lon: point.lon })
+      .then((data) => {
+        if (addrEl) {
+          addrEl.textContent = pickRoadFirstAddressLine(data, point.lat, point.lon);
+        }
+      })
+      .catch(() => {});
+  } else if (point.id) {
+    void refreshPointRoadAddress(point.id, { persist: true });
+  }
   syncDetailActionButtons(point);
   renderDetailNav(point);
   requestAnimationFrame(() => initDetailMap(point));
@@ -1206,17 +1224,82 @@ function scheduleAddressLookup() {
   addressDebounce = setTimeout(refreshCenterAddress, 400);
 }
 
+function looksLikeCoordinateAddress(text) {
+  const t = String(text || "").trim();
+  if (!t || t === "주소 확인 중…") return true;
+  return /^-?\d+\.\d+\s*,\s*-?\d+\.\d+$/.test(t.replace(/\s/g, " "));
+}
+
+/** @param {Record<string, unknown>} data @param {number} lat @param {number} lon */
+function pickRoadFirstAddressLine(data, lat, lon) {
+  const road = String(data?.roadAddress ?? "").trim();
+  if (road) return road;
+  const line = String(data?.address ?? "").trim();
+  if (line && !looksLikeCoordinateAddress(line)) {
+    if (data?.provider === "nominatim") {
+      return `${line} (대략 위치 — 도로명은 검색으로 맞춰 주세요)`;
+    }
+    return line;
+  }
+  const land = String(data?.landAddress ?? "").trim();
+  if (land) return land;
+  return `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`;
+}
+
+function pointNeedsRoadAddressResolve(address) {
+  const line = String(address || "").trim();
+  return !line || looksLikeCoordinateAddress(line);
+}
+
+async function resolveMapCenterAddressForSave() {
+  const addrEl = $("#map-center-address");
+  const pending = addrEl?.textContent?.trim() || "";
+  if (pending && pending !== "주소 확인 중…" && !looksLikeCoordinateAddress(pending)) {
+    return pending;
+  }
+  try {
+    const data = await fetchGeocode({ lat: mapCenter.lat, lon: mapCenter.lon });
+    const line = pickRoadFirstAddressLine(data, mapCenter.lat, mapCenter.lon);
+    applyMapCenterAddress(line);
+    return line;
+  } catch {
+    return pending && !looksLikeCoordinateAddress(pending)
+      ? pending
+      : `${mapCenter.lat.toFixed(5)}, ${mapCenter.lon.toFixed(5)}`;
+  }
+}
+
+async function refreshPointRoadAddress(pointId, { persist = true } = {}) {
+  const point = seaPoints.find((p) => p.id === pointId);
+  if (!point || !pointNeedsRoadAddressResolve(point.address)) return;
+  try {
+    const data = await fetchGeocode({ lat: point.lat, lon: point.lon });
+    const line = pickRoadFirstAddressLine(data, point.lat, point.lon);
+    if (looksLikeCoordinateAddress(line)) return;
+    const addrEl = $("#detail-address");
+    if (addrEl && (activePointId === pointId || editPointId === pointId)) {
+      addrEl.textContent = line;
+    }
+    if (persist && line !== point.address) {
+      const idx = seaPoints.findIndex((p) => p.id === pointId);
+      if (idx >= 0) {
+        seaPoints[idx] = { ...seaPoints[idx], address: line };
+        saveState();
+        renderPointList();
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 async function refreshCenterAddress() {
   const addrEl = $("#map-center-address");
   if (addrEl) addrEl.textContent = "주소 확인 중…";
   try {
     const data = await fetchGeocode({ lat: mapCenter.lat, lon: mapCenter.lon });
     if (!addrEl) return;
-    let line = String(data.address || "").trim();
-    if (data.provider === "nominatim" && line) {
-      line = `${line} (대략 위치 — 도로명은 검색으로 맞춰 주세요)`;
-    }
-    addrEl.textContent = line || `${mapCenter.lat.toFixed(5)}, ${mapCenter.lon.toFixed(5)}`;
+    addrEl.textContent = pickRoadFirstAddressLine(data, mapCenter.lat, mapCenter.lon);
   } catch {
     if (addrEl) addrEl.textContent = `${mapCenter.lat.toFixed(5)}, ${mapCenter.lon.toFixed(5)}`;
   }
@@ -1416,7 +1499,7 @@ function showPointSaveHint(message) {
   if (typeof dialog.showModal === "function" && !dialog.open) dialog.showModal();
 }
 
-function savePointFromMap() {
+async function savePointFromMap() {
   const name = $("#point-name-input")?.value?.trim();
   if (!name) {
     showPointSaveHint("포인트 이름을 입력한 뒤 «포인트 저장하기»를 눌러 주세요.");
@@ -1427,10 +1510,7 @@ function savePointFromMap() {
     showPointSaveHint("지도에서 위치를 먼저 정해 주세요.");
     return;
   }
-  let address = $("#map-center-address")?.textContent?.trim() || "";
-  if (address === "주소 확인 중…") {
-    address = `${mapCenter.lat.toFixed(5)}, ${mapCenter.lon.toFixed(5)}`;
-  }
+  const address = await resolveMapCenterAddressForSave();
   const now = new Date().toISOString();
 
   if (editPointId) {
@@ -1650,11 +1730,10 @@ function renderTideForecast(tideResults, dates, point, goldenPayload) {
     article.className = "forecast-day";
 
     const lunar = solarToLunar(dates[index]);
-    const dayLabel = index === 0 ? "오늘" : index === 1 ? "내일" : formatKoreanDate(dates[index]);
 
     const heading = document.createElement("h4");
     heading.className = "forecast-day-title";
-    heading.textContent = `${dayLabel} · ${formatKoreanDate(dates[index])}${formatLunarParen(lunar)}`;
+    heading.textContent = forecastDayTitle(index, dates[index], lunar);
     article.append(heading);
 
     const phase = document.createElement("p");
@@ -1831,12 +1910,8 @@ function renderWeather(data) {
       card.className = "forecast-day weather-day-card";
       const title = document.createElement("h4");
       title.className = "forecast-day-title";
-      title.textContent =
-        index === 0
-          ? `오늘 · ${day.label}`
-          : index === 1
-            ? `내일 · ${day.label}`
-            : day.label;
+      const rel = relativeForecastDayLabel(index);
+      title.textContent = rel ? `${rel} · ${day.label}` : day.label;
       card.append(title);
 
       const body = document.createElement("p");
@@ -1974,9 +2049,13 @@ async function fallbackGeocode(params, options = {}) {
     const results = rankClientGeocodeResults(merged, params.q, origin);
     return { results: isSuggest ? results.slice(0, 10) : results };
   }
-  const url = `https://nominatim.openstreetmap.org/reverse?lat=${params.lat}&lon=${params.lon}&format=json&zoom=14`;
+  const url = `https://nominatim.openstreetmap.org/reverse?lat=${params.lat}&lon=${params.lon}&format=json&zoom=18&accept-language=ko`;
   const data = await fetch(url, { headers }).then((r) => r.json());
-  return { address: data.display_name || `${params.lat}, ${params.lon}` };
+  return {
+    provider: "nominatim",
+    address: data.display_name || `${params.lat}, ${params.lon}`,
+    hint: "도로명주소는 서버에 KAKAO_REST_KEY가 있을 때 표시됩니다.",
+  };
 }
 
 async function fetchTide(lat, lon, ymd) {
@@ -2096,6 +2175,21 @@ function weekdayShort(d) {
 
 function formatKoreanDate(d) {
   return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
+}
+
+/** @param {number} index 0=오늘, 1=내일, 2=모레 */
+function relativeForecastDayLabel(index) {
+  if (index === 0) return "오늘";
+  if (index === 1) return "내일";
+  if (index === 2) return "모레";
+  return null;
+}
+
+/** @param {{ month: number, day: number } | null} lunar */
+function forecastDayTitle(index, date, lunar) {
+  const rel = relativeForecastDayLabel(index);
+  const detail = `${formatKoreanDate(date)}${formatLunarParen(lunar)}`;
+  return rel ? `${rel} · ${detail}` : detail;
 }
 
 function weatherLabel(code) {
