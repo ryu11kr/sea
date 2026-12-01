@@ -895,7 +895,7 @@ body.sea-pc #detail-nav-tmap {
 
 .tide-ref-table th,
 .tide-ref-table td {
-  padding: 0.55rem 0.4rem;
+  padding: 0.55rem 1.4rem;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: middle;
@@ -906,7 +906,7 @@ body.sea-pc #detail-nav-tmap {
 
 .tide-ref-table th:nth-child(1),
 .tide-ref-table td:nth-child(1) {
-  width: 55%;
+  width: 50%;
 }
 
 .tide-ref-table th:nth-child(2),
@@ -934,7 +934,7 @@ body.sea-pc #detail-nav-tmap {
 }
 
 .tide-ref-lunar {
-  padding: 0.35rem 0.25rem !important;
+  padding: 0.35rem 0.95rem !important;
   vertical-align: middle;
 }
 
@@ -942,7 +942,7 @@ body.sea-pc #detail-nav-tmap {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem 0.45rem;
+  gap: 0.35rem 0.45rem;;
 }
 
 .tide-ref-lunar--today {
@@ -953,6 +953,7 @@ body.sea-pc #detail-nav-tmap {
 
 .tide-ref-lunar--today .tide-ref-lunar-inner {
   padding: 0.35rem 0.4rem;
+  justify-content:center
 }
 
 .tide-ref-lunar-nums {
