@@ -177,55 +177,71 @@ body.sea-link-share-page .sea-wrap {
 
 .point-list-item {
   margin: 0;
-  transition: transform 0.16s ease-out;
 }
 
-.point-list-item--source-hidden {
-  visibility: hidden;
-  height: 0;
-  min-height: 0;
-  margin: 0;
-  overflow: hidden;
-  transform: none !important;
-}
-
-.point-list--reorder-active {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.point-list-ghost {
-  position: fixed;
-  z-index: 10050;
-  margin: 0;
-  pointer-events: none;
-  list-style: none;
-  border-radius: 0.95rem;
-  box-shadow:
-    0 14px 36px rgb(14 52 86 / 22%),
-    0 4px 12px rgb(14 52 86 / 14%);
-  transform-origin: center center;
-  transition: box-shadow 0.15s ease;
-}
-
-.point-list-ghost .point-list-btn {
-  box-shadow: none;
-}
-
-.point-list-btn {
-  width: 100%;
-  min-height: 3.6rem;
-  touch-action: pan-y;
-  text-align: left;
+.point-list-card {
+  display: flex;
+  align-items: stretch;
   border: 2px solid var(--brand-tint-border);
   background: var(--bg-raised);
   border-radius: 0.95rem;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.point-list-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 3.6rem;
+  text-align: left;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   padding: 1rem 1.1rem;
   font: inherit;
   color: var(--text);
   cursor: pointer;
-  box-shadow: var(--shadow);
+  box-shadow: none;
+}
+
+.point-list-order {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 2.85rem;
+  border-left: 1px solid var(--brand-tint-border);
+  background: var(--bg);
+}
+
+.point-list-order-btn {
+  flex: 1 1 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.65rem;
+  margin: 0;
+  padding: 0.2rem 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 0.72rem;
+  line-height: 1;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.point-list-order-btn + .point-list-order-btn {
+  border-top: 1px solid var(--brand-tint-border);
+}
+
+.point-list-order-btn:active:not(:disabled) {
+  background: var(--brand-tint);
+}
+
+.point-list-order-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
 }
 
 .point-list-btn strong {

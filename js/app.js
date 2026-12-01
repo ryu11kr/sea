@@ -68,24 +68,6 @@ let mapSearchHintBound = false;
 let mapSearchHintMode = "search";
 const POINT_NAME_PLACEHOLDER = "포인트이름등록";
 
-const POINT_LIST_LONG_PRESS_MS = 420;
-const POINT_LIST_MOVE_CANCEL_PX = 14;
-
-/** @type {null | {
- *   pointerId: number,
- *   pointId: string,
- *   li: HTMLElement,
- *   timer: number,
- *   startX: number,
- *   startY: number,
- *   activated: boolean,
- *   ghost: HTMLElement | null,
- *   slotHeight: number,
- *   fromIndex: number,
- *   previewTo: number
- * }} */
-let pointListReorder = null;
-
 const $ = (sel) => document.querySelector(sel);
 
 function isListViewVisible() {
@@ -295,7 +277,6 @@ function bindUi() {
     }
   });
   $("#btn-back-list")?.addEventListener("click", goToPointList);
-  bindPointListReorder();
   $("#btn-share-point")?.addEventListener("click", () => {
     shareActivePointLink().catch(() => {});
   });
@@ -911,214 +892,15 @@ function syncHomeIntro() {
   if (lede) lede.hidden = seaPoints.length > 0;
 }
 
-function movePointInListToIndex(fromIndex, toIndex) {
-  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return false;
+function shiftPointOrder(pointId, delta) {
+  const from = seaPoints.findIndex((p) => p.id === pointId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= seaPoints.length) return;
   const next = [...seaPoints];
-  const [item] = next.splice(fromIndex, 1);
-  const insertAt = toIndex > fromIndex ? toIndex - 1 : toIndex;
-  if (insertAt === fromIndex) return false;
-  next.splice(insertAt, 0, item);
-  const prevOrder = seaPoints.map((p) => p.id).join("\n");
-  const nextOrder = next.map((p) => p.id).join("\n");
-  if (prevOrder === nextOrder) return false;
+  [next[from], next[to]] = [next[to], next[from]];
   seaPoints = next;
   saveState({ listOrderChanged: true });
-  return true;
-}
-
-function listItemSlotHeight(li) {
-  const rect = li.getBoundingClientRect();
-  const next = li.nextElementSibling;
-  const gap = next ? Math.max(0, next.getBoundingClientRect().top - rect.bottom) : 0;
-  return rect.height + gap;
-}
-
-/** @param {HTMLElement} list @param {number} clientY @param {HTMLElement | null} [skipLi] */
-function insertIndexFromClientY(list, clientY, skipLi = null) {
-  const items = [...list.querySelectorAll(".point-list-item")];
-  for (let i = 0; i < items.length; i += 1) {
-    const el = items[i];
-    if (skipLi && el === skipLi) continue;
-    const r = el.getBoundingClientRect();
-    if (r.height < 1) continue;
-    const mid = r.top + r.height / 2;
-    if (clientY < mid) return i;
-  }
-  return items.length;
-}
-
-/** @param {HTMLElement} list */
-function clearPointListReorderPreview(list) {
-  list.querySelectorAll(".point-list-item").forEach((el) => {
-    el.style.transform = "";
-  });
-}
-
-function previewPointListShift(list, from, to, slotHeight) {
-  const items = list.querySelectorAll(".point-list-item");
-  items.forEach((el, i) => {
-    if (i === from) return;
-    let shift = 0;
-    if (from < to) {
-      if (i > from && i < to) shift = -slotHeight;
-    } else if (from > to) {
-      if (i >= to && i < from) shift = slotHeight;
-    }
-    el.style.transform = shift ? `translateY(${shift}px)` : "";
-  });
-}
-
-/** @param {HTMLElement} list */
-function endPointListReorder(list, commit) {
-  const drag = pointListReorder;
-  if (!drag) return;
-  window.clearTimeout(drag.timer);
-  drag.ghost?.remove();
-  list.classList.remove("point-list--reorder-active");
-  clearPointListReorderPreview(list);
-  drag.li.classList.remove("point-list-item--source-hidden");
-  if (commit && drag.activated) {
-    if (movePointInListToIndex(drag.fromIndex, drag.previewTo)) {
-      list.dataset.suppressPointClick = "1";
-      renderPointList();
-      window.setTimeout(() => {
-        delete list.dataset.suppressPointClick;
-      }, 400);
-    }
-  }
-  pointListReorder = null;
-}
-
-function activatePointListDrag(list, drag, clientX, clientY) {
-  const rect = drag.li.getBoundingClientRect();
-  const ghost = drag.li.cloneNode(true);
-  ghost.className = "point-list-ghost";
-  ghost.setAttribute("aria-hidden", "true");
-  ghost.style.width = `${rect.width}px`;
-  ghost.style.left = `${rect.left}px`;
-  ghost.style.top = `${rect.top}px`;
-  document.body.appendChild(ghost);
-  drag.ghost = ghost;
-  drag.slotHeight = listItemSlotHeight(drag.li);
-  drag.fromIndex = [...list.querySelectorAll(".point-list-item")].indexOf(drag.li);
-  drag.previewTo = drag.fromIndex;
-  drag.activated = true;
-  drag.startX = clientX;
-  drag.startY = clientY;
-  drag.li.classList.add("point-list-item--source-hidden");
-  list.classList.add("point-list--reorder-active");
-  if (navigator.vibrate) {
-    try {
-      navigator.vibrate(12);
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
-function bindPointListReorder() {
-  const list = $("#point-list");
-  if (!list || list.dataset.reorderBound) return;
-  list.dataset.reorderBound = "1";
-
-  list.addEventListener("click", (e) => {
-    if (list.dataset.suppressPointClick) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  });
-
-  list.addEventListener(
-    "pointerdown",
-    (e) => {
-      if (seaPoints.length < 2) return;
-      const btn = e.target.closest(".point-list-btn");
-      if (!btn || e.button !== 0) return;
-      const li = btn.closest(".point-list-item");
-      const pointId = li?.dataset.pointId;
-      if (!li || !pointId) return;
-      if (pointListReorder) endPointListReorder(list, false);
-
-      const timer = window.setTimeout(() => {
-        if (!pointListReorder || pointListReorder.pointerId !== e.pointerId) return;
-        activatePointListDrag(list, pointListReorder, e.clientX, e.clientY);
-      }, POINT_LIST_LONG_PRESS_MS);
-
-      pointListReorder = {
-        pointerId: e.pointerId,
-        pointId,
-        li,
-        timer,
-        startX: e.clientX,
-        startY: e.clientY,
-        activated: false,
-        ghost: null,
-        slotHeight: 0,
-        fromIndex: -1,
-        previewTo: -1,
-      };
-      btn.setPointerCapture(e.pointerId);
-    },
-    { passive: true }
-  );
-
-  list.addEventListener(
-    "pointermove",
-    (e) => {
-      const drag = pointListReorder;
-      if (!drag || drag.pointerId !== e.pointerId) return;
-      const moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
-      if (!drag.activated && moved > POINT_LIST_MOVE_CANCEL_PX) {
-        window.clearTimeout(drag.timer);
-        return;
-      }
-      if (!drag.activated) return;
-      e.preventDefault();
-      const dy = e.clientY - drag.startY;
-      const dx = e.clientX - drag.startX;
-      if (drag.ghost) {
-        drag.ghost.style.transform = `translate(${dx}px, ${dy}px) scale(1.03)`;
-      }
-      const to = insertIndexFromClientY(list, e.clientY, drag.li);
-      if (to !== drag.previewTo) {
-        drag.previewTo = to;
-        previewPointListShift(list, drag.fromIndex, to, drag.slotHeight);
-      }
-    },
-    { passive: false }
-  );
-
-  const finishPointer = (e) => {
-    const drag = pointListReorder;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    const btn = e.target.closest(".point-list-btn");
-    if (btn?.hasPointerCapture?.(e.pointerId)) {
-      btn.releasePointerCapture(e.pointerId);
-    }
-    if (drag.activated) {
-      endPointListReorder(list, true);
-      e.preventDefault();
-      return;
-    }
-    window.clearTimeout(drag.timer);
-    const moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
-    pointListReorder = null;
-    if (moved <= POINT_LIST_MOVE_CANCEL_PX) {
-      showDetailView(drag.pointId);
-    }
-  };
-
-  list.addEventListener("pointerup", finishPointer);
-  list.addEventListener("pointercancel", (e) => {
-    if (!pointListReorder) return;
-    endPointListReorder(list, false);
-    const btn = e.target.closest?.(".point-list-btn");
-    btn?.releasePointerCapture?.(e.pointerId);
-  });
-
-  list.addEventListener("contextmenu", (e) => {
-    if (e.target.closest(".point-list-btn")) e.preventDefault();
-  });
+  renderPointList();
 }
 
 function renderPointList() {
@@ -1135,18 +917,58 @@ function renderPointList() {
     return;
   }
 
+  const showOrder = seaPoints.length > 1;
+  const lastIndex = seaPoints.length - 1;
+
   empty.hidden = true;
   list.hidden = false;
   list.replaceChildren(
-    ...seaPoints.map((p) => {
+    ...seaPoints.map((p, index) => {
       const li = document.createElement("li");
       li.className = "point-list-item";
       li.dataset.pointId = p.id;
+
+      const card = document.createElement("div");
+      card.className = "point-list-card";
+
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "point-list-btn";
       btn.innerHTML = `<strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.address)}</span>`;
-      li.append(btn);
+      btn.addEventListener("click", () => showDetailView(p.id));
+      card.append(btn);
+
+      if (showOrder) {
+        const order = document.createElement("div");
+        order.className = "point-list-order";
+
+        const up = document.createElement("button");
+        up.type = "button";
+        up.className = "point-list-order-btn";
+        up.setAttribute("aria-label", `${p.name} 목록에서 위로`);
+        up.textContent = "▲";
+        up.disabled = index === 0;
+        up.addEventListener("click", (e) => {
+          e.stopPropagation();
+          shiftPointOrder(p.id, -1);
+        });
+
+        const down = document.createElement("button");
+        down.type = "button";
+        down.className = "point-list-order-btn";
+        down.setAttribute("aria-label", `${p.name} 목록에서 아래로`);
+        down.textContent = "▼";
+        down.disabled = index === lastIndex;
+        down.addEventListener("click", (e) => {
+          e.stopPropagation();
+          shiftPointOrder(p.id, 1);
+        });
+
+        order.append(up, down);
+        card.append(order);
+      }
+
+      li.append(card);
       return li;
     })
   );
