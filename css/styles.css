@@ -177,55 +177,46 @@ body.sea-link-share-page .sea-wrap {
 
 .point-list-item {
   margin: 0;
-  display: flex;
-  align-items: stretch;
-  gap: 0.35rem;
+  transition: transform 0.16s ease-out;
 }
 
-.point-list-item--drag-source {
-  opacity: 0.55;
+.point-list-item--source-hidden {
+  visibility: hidden;
+  height: 0;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  transform: none !important;
 }
 
-.point-list-item--drag-over {
-  outline: 2px dashed var(--brand);
-  outline-offset: 2px;
-  border-radius: 0.95rem;
-}
-
-.point-list-drag {
-  flex: 0 0 auto;
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.6rem;
-  padding: 0 0.35rem;
-  border: 2px solid var(--brand-tint-border);
-  border-radius: 0.95rem;
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 1rem;
-  font-weight: 800;
-  letter-spacing: -0.12em;
-  cursor: grab;
+.point-list--reorder-active {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.point-list-drag:active {
-  cursor: grabbing;
+.point-list-ghost {
+  position: fixed;
+  z-index: 10050;
+  margin: 0;
+  pointer-events: none;
+  list-style: none;
+  border-radius: 0.95rem;
+  box-shadow:
+    0 14px 36px rgb(14 52 86 / 22%),
+    0 4px 12px rgb(14 52 86 / 14%);
+  transform-origin: center center;
+  transition: box-shadow 0.15s ease;
 }
 
-.point-list--dragging .point-list-btn {
-  pointer-events: none;
+.point-list-ghost .point-list-btn {
+  box-shadow: none;
 }
 
 .point-list-btn {
-  flex: 1 1 auto;
-  min-width: 0;
-  width: auto;
+  width: 100%;
   min-height: 3.6rem;
+  touch-action: pan-y;
   text-align: left;
   border: 2px solid var(--brand-tint-border);
   background: var(--bg-raised);

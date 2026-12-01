@@ -68,7 +68,22 @@ let mapSearchHintBound = false;
 let mapSearchHintMode = "search";
 const POINT_NAME_PLACEHOLDER = "포인트이름등록";
 
-/** @type {{ id: string, pointerId: number, startY: number } | null} */
+const POINT_LIST_LONG_PRESS_MS = 420;
+const POINT_LIST_MOVE_CANCEL_PX = 14;
+
+/** @type {null | {
+ *   pointerId: number,
+ *   pointId: string,
+ *   li: HTMLElement,
+ *   timer: number,
+ *   startX: number,
+ *   startY: number,
+ *   activated: boolean,
+ *   ghost: HTMLElement | null,
+ *   slotHeight: number,
+ *   fromIndex: number,
+ *   previewTo: number
+ * }} */
 let pointListReorder = null;
 
 const $ = (sel) => document.querySelector(sel);
@@ -896,15 +911,12 @@ function syncHomeIntro() {
   if (lede) lede.hidden = seaPoints.length > 0;
 }
 
-function movePointInList(dragId, beforeId) {
-  const from = seaPoints.findIndex((p) => p.id === dragId);
-  if (from < 0) return false;
-  let to = beforeId ? seaPoints.findIndex((p) => p.id === beforeId) : seaPoints.length;
-  if (to < 0) to = seaPoints.length;
-  if (from === to || from === to - 1) return false;
+function movePointInListToIndex(fromIndex, toIndex) {
+  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return false;
   const next = [...seaPoints];
-  const [item] = next.splice(from, 1);
-  const insertAt = to > from ? to - 1 : to;
+  const [item] = next.splice(fromIndex, 1);
+  const insertAt = toIndex > fromIndex ? toIndex - 1 : toIndex;
+  if (insertAt === fromIndex) return false;
   next.splice(insertAt, 0, item);
   const prevOrder = seaPoints.map((p) => p.id).join("\n");
   const nextOrder = next.map((p) => p.id).join("\n");
@@ -914,111 +926,198 @@ function movePointInList(dragId, beforeId) {
   return true;
 }
 
+function listItemSlotHeight(li) {
+  const rect = li.getBoundingClientRect();
+  const next = li.nextElementSibling;
+  const gap = next ? Math.max(0, next.getBoundingClientRect().top - rect.bottom) : 0;
+  return rect.height + gap;
+}
+
+/** @param {HTMLElement} list @param {number} clientY @param {HTMLElement | null} [skipLi] */
+function insertIndexFromClientY(list, clientY, skipLi = null) {
+  const items = [...list.querySelectorAll(".point-list-item")];
+  for (let i = 0; i < items.length; i += 1) {
+    const el = items[i];
+    if (skipLi && el === skipLi) continue;
+    const r = el.getBoundingClientRect();
+    if (r.height < 1) continue;
+    const mid = r.top + r.height / 2;
+    if (clientY < mid) return i;
+  }
+  return items.length;
+}
+
+/** @param {HTMLElement} list */
+function clearPointListReorderPreview(list) {
+  list.querySelectorAll(".point-list-item").forEach((el) => {
+    el.style.transform = "";
+  });
+}
+
+function previewPointListShift(list, from, to, slotHeight) {
+  const items = list.querySelectorAll(".point-list-item");
+  items.forEach((el, i) => {
+    if (i === from) return;
+    let shift = 0;
+    if (from < to) {
+      if (i > from && i < to) shift = -slotHeight;
+    } else if (from > to) {
+      if (i >= to && i < from) shift = slotHeight;
+    }
+    el.style.transform = shift ? `translateY(${shift}px)` : "";
+  });
+}
+
+/** @param {HTMLElement} list */
+function endPointListReorder(list, commit) {
+  const drag = pointListReorder;
+  if (!drag) return;
+  window.clearTimeout(drag.timer);
+  drag.ghost?.remove();
+  list.classList.remove("point-list--reorder-active");
+  clearPointListReorderPreview(list);
+  drag.li.classList.remove("point-list-item--source-hidden");
+  if (commit && drag.activated) {
+    if (movePointInListToIndex(drag.fromIndex, drag.previewTo)) {
+      list.dataset.suppressPointClick = "1";
+      renderPointList();
+      window.setTimeout(() => {
+        delete list.dataset.suppressPointClick;
+      }, 400);
+    }
+  }
+  pointListReorder = null;
+}
+
+function activatePointListDrag(list, drag, clientX, clientY) {
+  const rect = drag.li.getBoundingClientRect();
+  const ghost = drag.li.cloneNode(true);
+  ghost.className = "point-list-ghost";
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.left = `${rect.left}px`;
+  ghost.style.top = `${rect.top}px`;
+  document.body.appendChild(ghost);
+  drag.ghost = ghost;
+  drag.slotHeight = listItemSlotHeight(drag.li);
+  drag.fromIndex = [...list.querySelectorAll(".point-list-item")].indexOf(drag.li);
+  drag.previewTo = drag.fromIndex;
+  drag.activated = true;
+  drag.startX = clientX;
+  drag.startY = clientY;
+  drag.li.classList.add("point-list-item--source-hidden");
+  list.classList.add("point-list--reorder-active");
+  if (navigator.vibrate) {
+    try {
+      navigator.vibrate(12);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 function bindPointListReorder() {
   const list = $("#point-list");
   if (!list || list.dataset.reorderBound) return;
   list.dataset.reorderBound = "1";
 
-  list.addEventListener("dragstart", (e) => {
-    const handle = e.target.closest(".point-list-drag");
-    if (!handle) return;
-    const li = handle.closest(".point-list-item");
-    const id = li?.dataset.pointId;
-    if (!id) return;
-    if (e.dataTransfer) {
-      e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/plain", id);
+  list.addEventListener("click", (e) => {
+    if (list.dataset.suppressPointClick) {
+      e.preventDefault();
+      e.stopPropagation();
     }
-    list.classList.add("point-list--dragging");
-    li?.classList.add("point-list-item--drag-source");
-  });
-
-  list.addEventListener("dragend", (e) => {
-    list.classList.remove("point-list--dragging");
-    list.querySelectorAll(".point-list-item--drag-source, .point-list-item--drag-over").forEach((el) => {
-      el.classList.remove("point-list-item--drag-source", "point-list-item--drag-over");
-    });
-    if (pointListReorder) {
-      pointListReorder = null;
-    }
-    void e;
-  });
-
-  list.addEventListener("dragover", (e) => {
-    const handle = e.target.closest(".point-list-drag");
-    const li = e.target.closest(".point-list-item");
-    if (!handle && !li) return;
-    e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    list.querySelectorAll(".point-list-item--drag-over").forEach((el) => {
-      if (el !== li) el.classList.remove("point-list-item--drag-over");
-    });
-    li?.classList.add("point-list-item--drag-over");
-  });
-
-  list.addEventListener("drop", (e) => {
-    e.preventDefault();
-    const dragId = e.dataTransfer?.getData("text/plain") || "";
-    const li = e.target.closest(".point-list-item");
-    if (!dragId || !li) return;
-    const beforeId = li.dataset.pointId || "";
-    if (beforeId === dragId) return;
-    if (movePointInList(dragId, beforeId)) renderPointList();
   });
 
   list.addEventListener(
     "pointerdown",
     (e) => {
-      const handle = e.target.closest(".point-list-drag");
-      if (!handle || e.button !== 0) return;
-      const li = handle.closest(".point-list-item");
-      const id = li?.dataset.pointId;
-      if (!id) return;
-      pointListReorder = { id, pointerId: e.pointerId, startY: e.clientY };
-      handle.setPointerCapture(e.pointerId);
-      list.classList.add("point-list--dragging");
-      li.classList.add("point-list-item--drag-source");
+      if (seaPoints.length < 2) return;
+      const btn = e.target.closest(".point-list-btn");
+      if (!btn || e.button !== 0) return;
+      const li = btn.closest(".point-list-item");
+      const pointId = li?.dataset.pointId;
+      if (!li || !pointId) return;
+      if (pointListReorder) endPointListReorder(list, false);
+
+      const timer = window.setTimeout(() => {
+        if (!pointListReorder || pointListReorder.pointerId !== e.pointerId) return;
+        activatePointListDrag(list, pointListReorder, e.clientX, e.clientY);
+      }, POINT_LIST_LONG_PRESS_MS);
+
+      pointListReorder = {
+        pointerId: e.pointerId,
+        pointId,
+        li,
+        timer,
+        startX: e.clientX,
+        startY: e.clientY,
+        activated: false,
+        ghost: null,
+        slotHeight: 0,
+        fromIndex: -1,
+        previewTo: -1,
+      };
+      btn.setPointerCapture(e.pointerId);
+    },
+    { passive: true }
+  );
+
+  list.addEventListener(
+    "pointermove",
+    (e) => {
+      const drag = pointListReorder;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      const moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+      if (!drag.activated && moved > POINT_LIST_MOVE_CANCEL_PX) {
+        window.clearTimeout(drag.timer);
+        return;
+      }
+      if (!drag.activated) return;
       e.preventDefault();
+      const dy = e.clientY - drag.startY;
+      const dx = e.clientX - drag.startX;
+      if (drag.ghost) {
+        drag.ghost.style.transform = `translate(${dx}px, ${dy}px) scale(1.03)`;
+      }
+      const to = insertIndexFromClientY(list, e.clientY, drag.li);
+      if (to !== drag.previewTo) {
+        drag.previewTo = to;
+        previewPointListShift(list, drag.fromIndex, to, drag.slotHeight);
+      }
     },
     { passive: false }
   );
 
-  list.addEventListener("pointermove", (e) => {
-    if (!pointListReorder || pointListReorder.pointerId !== e.pointerId) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const li = el?.closest(".point-list-item");
-    list.querySelectorAll(".point-list-item--drag-over").forEach((node) => {
-      if (node !== li) node.classList.remove("point-list-item--drag-over");
-    });
-    li?.classList.add("point-list-item--drag-over");
+  const finishPointer = (e) => {
+    const drag = pointListReorder;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const btn = e.target.closest(".point-list-btn");
+    if (btn?.hasPointerCapture?.(e.pointerId)) {
+      btn.releasePointerCapture(e.pointerId);
+    }
+    if (drag.activated) {
+      endPointListReorder(list, true);
+      e.preventDefault();
+      return;
+    }
+    window.clearTimeout(drag.timer);
+    const moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+    pointListReorder = null;
+    if (moved <= POINT_LIST_MOVE_CANCEL_PX) {
+      showDetailView(drag.pointId);
+    }
+  };
+
+  list.addEventListener("pointerup", finishPointer);
+  list.addEventListener("pointercancel", (e) => {
+    if (!pointListReorder) return;
+    endPointListReorder(list, false);
+    const btn = e.target.closest?.(".point-list-btn");
+    btn?.releasePointerCapture?.(e.pointerId);
   });
 
-  list.addEventListener("pointerup", (e) => {
-    if (!pointListReorder || pointListReorder.pointerId !== e.pointerId) return;
-    const dragId = pointListReorder.id;
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const li = el?.closest(".point-list-item");
-    const beforeId = li?.dataset.pointId || "";
-    list.classList.remove("point-list--dragging");
-    list.querySelectorAll(".point-list-item--drag-source, .point-list-item--drag-over").forEach((node) => {
-      node.classList.remove("point-list-item--drag-source", "point-list-item--drag-over");
-    });
-    pointListReorder = null;
-    if (beforeId && beforeId !== dragId && movePointInList(dragId, beforeId)) {
-      renderPointList();
-    }
-    const handle = e.target.closest(".point-list-drag");
-    if (handle?.hasPointerCapture?.(e.pointerId)) {
-      handle.releasePointerCapture(e.pointerId);
-    }
-  });
-
-  list.addEventListener("pointercancel", () => {
-    pointListReorder = null;
-    list.classList.remove("point-list--dragging");
-    list.querySelectorAll(".point-list-item--drag-source, .point-list-item--drag-over").forEach((el) => {
-      el.classList.remove("point-list-item--drag-source", "point-list-item--drag-over");
-    });
+  list.addEventListener("contextmenu", (e) => {
+    if (e.target.closest(".point-list-btn")) e.preventDefault();
   });
 }
 
@@ -1043,19 +1142,11 @@ function renderPointList() {
       const li = document.createElement("li");
       li.className = "point-list-item";
       li.dataset.pointId = p.id;
-      const handle = document.createElement("span");
-      handle.className = "point-list-drag";
-      handle.setAttribute("role", "button");
-      handle.setAttribute("tabindex", "0");
-      handle.setAttribute("aria-label", `${p.name} 순서 바꾸기`);
-      handle.draggable = true;
-      handle.textContent = "⋮⋮";
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "point-list-btn";
       btn.innerHTML = `<strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.address)}</span>`;
-      btn.addEventListener("click", () => showDetailView(p.id));
-      li.append(handle, btn);
+      li.append(btn);
       return li;
     })
   );
