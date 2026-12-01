@@ -946,6 +946,7 @@ body.sea-pc #detail-nav-tmap {
 }
 
 .tide-ref-lunar--today {
+  padding: 0 !important;
   background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(14, 165, 233, 0.08));
   box-shadow: inset 0 0 0 2px var(--brand);
   /*border-radius: 0.55rem;*/
