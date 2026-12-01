@@ -1,7 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/+esm";
 import {
   bindCloudSaveListener,
-  flushCloudPush,
   runFullCloudSync,
   scheduleCloudPush,
   setCloudSyncStatusCallback,
@@ -200,6 +199,14 @@ function formatSignedInLabel(user) {
   return "구글 계정으로 로그인됨";
 }
 
+/** @param {boolean} signedIn */
+function updateTeaserSummaryTitle(signedIn) {
+  const summary = document.querySelector("#cloud-sync-teaser summary");
+  if (!summary || !cloudSyncCfg) return;
+  summary.textContent =
+    cloudSyncCfg.showGoogleLogin && !signedIn ? "구글 로그인" : cloudSyncCfg.teaserTitle;
+}
+
 function startSessionCloudSync(session, cfg) {
   if (!cfg.enabled || !supabaseClient || !session?.user?.id) return;
   const userId = session.user.id;
@@ -307,6 +314,7 @@ async function initGoogleAuthUi(client, cfg) {
     const ticket = ++renderSerial;
     const signedIn = Boolean(session?.user);
     cloudSessionSignedIn = signedIn;
+    updateTeaserSummaryTitle(signedIn);
     setAuthButtonVisible(loginBtn, !signedIn);
     setAuthButtonVisible(logoutBtn, signedIn);
     loginBtn.disabled = false;
@@ -376,12 +384,8 @@ async function initGoogleAuthUi(client, cfg) {
   logoutBtn.addEventListener("click", async () => {
     logoutBtn.disabled = true;
     try {
-      const { data } = await client.auth.getSession();
-      const userId = data.session?.user?.id;
-      if (userId && cfg.enabled) {
-        await flushCloudPush(client, userId);
-      }
-      await client.auth.signOut({ scope: "local" });
+      const { error } = await client.auth.signOut({ scope: "local" });
+      if (error) console.error(error);
       purgeSupabaseAuthKeys();
       cloudSaveListenerBound = false;
       await renderSession(null);
@@ -475,9 +479,13 @@ async function initCloudSyncShell() {
     return;
   }
   root.hidden = false;
-  const summary = root.querySelector("summary");
   const message = root.querySelector(".cloud-sync-teaser-msg");
-  if (summary) summary.textContent = cloudSyncCfg.teaserTitle;
+  if (cloudSyncCfg.showGoogleLogin) {
+    updateTeaserSummaryTitle(false);
+  } else {
+    const summary = root.querySelector("summary");
+    if (summary) summary.textContent = cloudSyncCfg.teaserTitle;
+  }
   if (message) message.textContent = cloudSyncCfg.teaserMessage;
 
   if (cloudSyncRuntime?.configured && cloudSyncCfg.showGoogleLogin) {

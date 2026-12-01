@@ -177,10 +177,54 @@ body.sea-link-share-page .sea-wrap {
 
 .point-list-item {
   margin: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.point-list-item--drag-source {
+  opacity: 0.55;
+}
+
+.point-list-item--drag-over {
+  outline: 2px dashed var(--brand);
+  outline-offset: 2px;
+  border-radius: 0.95rem;
+}
+
+.point-list-drag {
+  flex: 0 0 auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.6rem;
+  padding: 0 0.35rem;
+  border: 2px solid var(--brand-tint-border);
+  border-radius: 0.95rem;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -0.12em;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.point-list-drag:active {
+  cursor: grabbing;
+}
+
+.point-list--dragging .point-list-btn {
+  pointer-events: none;
 }
 
 .point-list-btn {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
   min-height: 3.6rem;
   text-align: left;
   border: 2px solid var(--brand-tint-border);
@@ -299,6 +343,12 @@ body.sea-link-share-page .sea-wrap {
   font-size: 1.12rem;
   font-weight: 600;
   line-height: 1.5;
+}
+
+.sea-status:empty {
+  display: none;
+  margin: 0;
+  min-height: 0;
 }
 
 .screen-title {
@@ -1287,11 +1337,13 @@ body.sea-pc #detail-nav-tmap {
   color: var(--brand-ink);
 }
 
-.app-share-url {
+.app-share-url-btn {
+  display: block;
+  width: 100%;
   margin: 0 0 1.1rem;
   padding: 1rem 1.05rem;
-  font-size: clamp(1.55rem, 6.5vw, 2rem);
-  font-weight: 800;
+  font-family: inherit;
+  text-align: center;
   line-height: 1.45;
   letter-spacing: 0.02em;
   word-break: keep-all;
@@ -1299,6 +1351,31 @@ body.sea-pc #detail-nav-tmap {
   background: var(--brand-tint);
   border: 2px solid var(--brand);
   border-radius: 0.85rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app-share-url-btn:active {
+  transform: scale(0.99);
+}
+
+.app-share-url-btn:focus-visible {
+  outline: 3px solid var(--brand-tint-border);
+  outline-offset: 2px;
+}
+
+.app-share-url-host {
+  display: block;
+  font-size: clamp(1.55rem, 6.5vw, 2rem);
+  font-weight: 800;
+}
+
+.app-share-url-action {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: clamp(1.05rem, 3.8vw, 1.2rem);
+  font-weight: 700;
+  color: var(--brand-ink);
 }
 
 @media (min-width: 400px) {

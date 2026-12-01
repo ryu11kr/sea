@@ -133,13 +133,99 @@ function remotePointIdSet(remote) {
   return ids;
 }
 
+/** 서버에 없고 로그아웃 상태에서만 이 기기에 추가된 포인트 */
+function localOnlyPoints(localPoints, remotePoints) {
+  const remoteIds = remotePointIdSet(remotePoints);
+  return (localPoints || []).filter((p) => p?.id && !remoteIds.has(String(p.id)));
+}
+
+function listOrderKey(points) {
+  return (points || [])
+    .map((p) => (p?.id ? String(p.id) : ""))
+    .filter(Boolean)
+    .join("\n");
+}
+
+function samePointIdMultiset(localPoints, remotePoints) {
+  const count = (arr) => {
+    /** @type {Map<string, number>} */
+    const m = new Map();
+    for (const p of arr || []) {
+      if (!p?.id) continue;
+      const id = String(p.id);
+      m.set(id, (m.get(id) || 0) + 1);
+    }
+    return m;
+  };
+  const a = count(localPoints);
+  const b = count(remotePoints);
+  if (a.size !== b.size) return false;
+  for (const [id, n] of a) {
+    if (b.get(id) !== n) return false;
+  }
+  return true;
+}
+
+/** @param {Map<string, any>} byId */
+function pointsInRemoteThenLocalOrder(byId, remote, local) {
+  const remoteIds = remotePointIdSet(remote);
+  /** @type {any[]} */
+  const out = [];
+  const seen = new Set();
+  for (const r of remote || []) {
+    if (!r?.id) continue;
+    const id = String(r.id);
+    const p = byId.get(id);
+    if (p) {
+      out.push(p);
+      seen.add(id);
+    }
+  }
+  for (const s of local || []) {
+    if (!s?.id) continue;
+    const id = String(s.id);
+    if (remoteIds.has(id) || seen.has(id)) continue;
+    const p = byId.get(id);
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+/** @param {Map<string, any>} byId */
+function pointsInLocalThenRemoteOrder(byId, local, remote) {
+  /** @type {any[]} */
+  const out = [];
+  const seen = new Set();
+  for (const s of local || []) {
+    if (!s?.id) continue;
+    const id = String(s.id);
+    const p = byId.get(id);
+    if (p) {
+      out.push(p);
+      seen.add(id);
+    }
+  }
+  for (const r of remote || []) {
+    if (!r?.id) continue;
+    const id = String(r.id);
+    if (seen.has(id)) continue;
+    const p = byId.get(id);
+    if (p) out.push(p);
+  }
+  return out;
+}
+
 /** 로그아웃 중 로컬만 바뀐 뒤 재로그인 시 서버로 올려야 할 변경 */
 function localLogoutEditsPendingSync(localPoints, remotePoints) {
+  if (localOnlyPoints(localPoints, remotePoints).length) return true;
+  if (samePointIdMultiset(localPoints, remotePoints) && listOrderKey(localPoints) !== listOrderKey(remotePoints)) {
+    return true;
+  }
   const remoteIds = remotePointIdSet(remotePoints);
   for (const loc of localPoints || []) {
     if (!loc?.id) continue;
     const id = String(loc.id);
-    if (!remoteIds.has(id)) return true;
+    if (!remoteIds.has(id)) continue;
     const rem = (remotePoints || []).find((r) => String(r?.id) === id);
     if (!rem) continue;
     if (new Date(loc.updatedAt || 0).getTime() > new Date(rem.updatedAt || 0).getTime()) {
@@ -178,11 +264,9 @@ export function mergePointsWithListRevision(localPoints, remotePoints, listTimes
       const id = String(s.id);
       if (!remoteIds.has(id)) byId.set(id, s);
     }
-    const points = [...byId.values()].sort(
-      (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
-    );
+    const points = pointsInRemoteThenLocalOrder(byId, remote, local).slice(0, CLOUD_MAX_POINTS);
     return {
-      points: points.slice(0, CLOUD_MAX_POINTS),
+      points,
       stateUpdatedAt: needsCloudPush
         ? new Date().toISOString()
         : new Date(Math.max(remoteListAt, localListAt) || Date.now()).toISOString(),
@@ -206,7 +290,7 @@ export function mergePointsWithListRevision(localPoints, remotePoints, listTimes
       byId.set(id, mergePointRecord(prev, r));
     }
     return {
-      points: [...byId.values()].slice(0, CLOUD_MAX_POINTS),
+      points: pointsInLocalThenRemoteOrder(byId, local, remote).slice(0, CLOUD_MAX_POINTS),
       stateUpdatedAt: new Date(localListAt).toISOString(),
       needsCloudPush: true,
     };
@@ -230,41 +314,23 @@ function localListRevisionMs(localState, localPoints) {
 }
 
 function readLocalPoints() {
-  /** @type {any[]} */
-  let storagePoints = [];
-  let stateUpdatedAt = null;
-  try {
-    const raw = localStorage.getItem(SEA_STORAGE_KEY);
-    const parsed = parsePersistedSeaState(raw);
-    storagePoints = parsed.points;
-    stateUpdatedAt = parsed.stateUpdatedAt;
-  } catch {
-    storagePoints = [];
-  }
-
   const getter = window.seaAppGetLocalPoints;
   if (typeof getter === "function") {
-    const mem = getter();
-    const memPoints = ensurePointIds(mem.points);
-    const map = new Map();
-    for (const p of storagePoints) {
-      if (p?.id) map.set(p.id, p);
-    }
-    for (const p of memPoints) {
-      if (!p?.id) continue;
-      const prev = map.get(p.id);
-      map.set(p.id, prev ? mergePointRecord(p, prev) : p);
-    }
-    const merged = [...map.values()].sort(
-      (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
-    );
+    const state = getter();
     return {
-      points: merged,
-      stateUpdatedAt: mem.stateUpdatedAt ?? stateUpdatedAt,
+      points: ensurePointIds(Array.isArray(state.points) ? state.points : []),
+      stateUpdatedAt:
+        typeof state.stateUpdatedAt === "string" && state.stateUpdatedAt
+          ? state.stateUpdatedAt
+          : null,
     };
   }
-
-  return { points: storagePoints, stateUpdatedAt };
+  try {
+    const parsed = parsePersistedSeaState(localStorage.getItem(SEA_STORAGE_KEY));
+    return { points: parsed.points, stateUpdatedAt: parsed.stateUpdatedAt };
+  } catch {
+    return { points: [], stateUpdatedAt: null };
+  }
 }
 
 function storagePointCount() {
@@ -311,7 +377,7 @@ export async function pullAndMergeCloudState(client, userId) {
   const getLocal = window.seaAppGetLocalPoints;
   if (typeof getLocal !== "function") return;
 
-  const localState = readLocalPoints();
+  const localState = getLocal();
   const localPoints = ensurePointIds(localState.points || []);
   const localListAt = localListRevisionMs(localState, localPoints);
 

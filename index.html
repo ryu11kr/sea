@@ -147,7 +147,7 @@
             <div id="sea-share-incoming" class="sea-share-incoming" aria-live="polite"></div>
           </div>
           <details id="cloud-sync-teaser" class="home-more panel-lite cloud-sync-teaser">
-            <summary>포인트 저장</summary>
+            <summary>구글 로그인</summary>
             <div id="cloud-sync-teaser-intro">
               <p class="cloud-sync-teaser-msg">
                 구글 로그인을 하면 바다 포인트 목록을 안전하게 보관합니다. 휴대폰을 바꾸어도 다시 구글
@@ -240,7 +240,16 @@
           <img id="app-share-qr" class="app-share-qr" width="512" height="512" alt="" decoding="async" />
           <figcaption class="app-share-qr-cap">QR 코드로 앱 열기</figcaption>
         </figure>
-        <p id="app-share-url" class="app-share-url" lang="zxx"></p>
+        <button
+          type="button"
+          id="app-share-url-btn"
+          class="app-share-url-btn"
+          lang="zxx"
+          aria-label="sea.uxpwa.com 주소 링크 공유"
+        >
+          <span id="app-share-url-host" class="app-share-url-host">sea.uxpwa.com</span>
+          <span class="app-share-url-action">주소 링크 공유</span>
+        </button>
         <button type="button" id="btn-back-from-app-share" class="big-btn back-btn back-btn-bottom">
           ← 포인트 목록
         </button>

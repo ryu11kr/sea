@@ -4,6 +4,7 @@ import {
   writeSeaPersistedState,
   ensurePointIds,
   generatePointId,
+  SEA_STORAGE_KEY,
 } from "./cloud-sync-data.js";
 import { initSeaPwaUpdate } from "./pwa-update.js";
 import {
@@ -67,7 +68,31 @@ let mapSearchHintBound = false;
 let mapSearchHintMode = "search";
 const POINT_NAME_PLACEHOLDER = "포인트이름등록";
 
+/** @type {{ id: string, pointerId: number, startY: number } | null} */
+let pointListReorder = null;
+
 const $ = (sel) => document.querySelector(sel);
+
+function isListViewVisible() {
+  const view = $("#view-list");
+  return Boolean(view && !view.hasAttribute("hidden"));
+}
+
+function setStatus(msg) {
+  const el = $("#sea-status");
+  if (!el) return;
+  const text = String(msg ?? "");
+  if (!isListViewVisible()) {
+    if (!text) el.textContent = "";
+    return;
+  }
+  el.textContent = text;
+}
+
+function setDetailNearbyStatus(msg) {
+  const status = $("#detail-parking-nearby-status");
+  if (status) status.textContent = String(msg ?? "");
+}
 
 const installBtn = document.querySelector("#install-btn");
 
@@ -120,18 +145,44 @@ function loadState() {
   }
 }
 
-function saveState() {
+/** 로그아웃 중 저장: 삭제는 목록 시각을 올리지 않고, 위치·이름 수정·신규는 목록 시각을 올림 (버스첩) */
+function listRevisionForLoggedOutSave() {
+  const prev = readSeaStateUpdatedAt();
+  const prevMs = prev ? new Date(prev).getTime() : 0;
+  const newestPointMs = seaPoints.reduce(
+    (max, p) => Math.max(max, new Date(p?.updatedAt || 0).getTime()),
+    0
+  );
+  if (newestPointMs > prevMs) {
+    return new Date().toISOString();
+  }
+  if (prev) return prev;
+  if (newestPointMs > 0) return new Date(newestPointMs).toISOString();
+  return new Date(0).toISOString();
+}
+
+/**
+ * @param {{ listOrderChanged?: boolean }} [opts]
+ */
+function saveState(opts = {}) {
   seaPoints = ensurePointIds(seaPoints);
   try {
     const signedIn =
       typeof window.seaAppIsCloudSignedIn === "function" && window.seaAppIsCloudSignedIn();
-    const stateUpdatedAt = signedIn
-      ? new Date().toISOString()
-      : readSeaStateUpdatedAt() || new Date().toISOString();
+    let stateUpdatedAt;
+    if (signedIn) {
+      stateUpdatedAt = new Date().toISOString();
+    } else if (opts.listOrderChanged) {
+      stateUpdatedAt = new Date().toISOString();
+    } else {
+      stateUpdatedAt = listRevisionForLoggedOutSave();
+    }
     writeSeaPersistedState(seaPoints, stateUpdatedAt);
   } catch (err) {
     console.error(err);
-    setStatus("이 기기에 저장하지 못했습니다. 저장 공간을 확인해 주세요.");
+    const msg = "이 기기에 저장하지 못했습니다. 저장 공간을 확인해 주세요.";
+    if (isListViewVisible()) setStatus(msg);
+    else showPointSaveHint(msg);
     return;
   }
   if (!window.__seaCloudSyncApplying) {
@@ -143,12 +194,14 @@ function saveState() {
 }
 
 function exposeSeaAppApi() {
-  window.seaAppGetLocalPoints = () => ({
-    points: [...seaPoints],
-    stateUpdatedAt: readSeaStateUpdatedAt(),
-    updatedAt:
-      seaPoints.reduce((m, p) => Math.max(m, new Date(p.updatedAt || 0).getTime()), 0) || null,
-  });
+  window.seaAppGetLocalPoints = () => {
+    try {
+      const raw = localStorage.getItem(SEA_STORAGE_KEY);
+      return parsePersistedSeaState(raw);
+    } catch {
+      return { points: [], stateUpdatedAt: null };
+    }
+  };
   window.seaAppApplyPoints = (points, meta) => {
     seaPoints = ensurePointIds(Array.isArray(points) ? points : []);
     const stateUpdatedAt =
@@ -227,6 +280,7 @@ function bindUi() {
     }
   });
   $("#btn-back-list")?.addEventListener("click", goToPointList);
+  bindPointListReorder();
   $("#btn-share-point")?.addEventListener("click", () => {
     shareActivePointLink().catch(() => {});
   });
@@ -448,7 +502,7 @@ async function loadNearbyParkingLots(point) {
         walkBtn.textContent = "도보 경로 지도에 보기";
         walkBtn.addEventListener("click", () => {
           showWalkRouteFromParking(point, item, { walkBtn, listItem: li }).catch(() => {
-            setStatus("도보 경로를 불러오지 못했습니다.");
+            setDetailNearbyStatus("도보 경로를 불러오지 못했습니다.");
           });
         });
 
@@ -498,7 +552,7 @@ async function showWalkRouteFromParking(point, parking, ui = {}) {
     const data = await res.json().catch(() => ({}));
     const line = Array.isArray(data.line) ? data.line : [];
     if (!line.length) {
-      setStatus("도보 경로를 표시할 수 없습니다.");
+      setDetailNearbyStatus("도보 경로를 표시할 수 없습니다.");
       return;
     }
 
@@ -676,8 +730,8 @@ function navigateSeaRoute(route, { skipRoute = false } = {}) {
       const p = seaPoints.find((x) => x.id === route.id);
       if (p) showDetailView(route.id, { skipRoute });
       else {
-        setStatus("저장된 포인트를 찾을 수 없습니다.");
         showListView({ skipRoute, replaceRoute: true });
+        setStatus("저장된 포인트를 찾을 수 없습니다.");
       }
       break;
     }
@@ -685,8 +739,8 @@ function navigateSeaRoute(route, { skipRoute = false } = {}) {
       const p = spotPointFromParams(route.params);
       if (p) showDetailView(p, { skipRoute });
       else {
-        setStatus("공유 링크가 올바르지 않습니다.");
         showListView({ skipRoute, replaceRoute: true });
+        setStatus("공유 링크가 올바르지 않습니다.");
       }
       break;
     }
@@ -767,6 +821,7 @@ function showListView(opts = {}) {
   if (!opts.skipRoute) {
     commitSeaRoute({ view: "list" }, { replace: Boolean(opts.replaceRoute) });
   }
+  setStatus("");
 }
 
 function showMapView(opts = {}) {
@@ -841,6 +896,132 @@ function syncHomeIntro() {
   if (lede) lede.hidden = seaPoints.length > 0;
 }
 
+function movePointInList(dragId, beforeId) {
+  const from = seaPoints.findIndex((p) => p.id === dragId);
+  if (from < 0) return false;
+  let to = beforeId ? seaPoints.findIndex((p) => p.id === beforeId) : seaPoints.length;
+  if (to < 0) to = seaPoints.length;
+  if (from === to || from === to - 1) return false;
+  const next = [...seaPoints];
+  const [item] = next.splice(from, 1);
+  const insertAt = to > from ? to - 1 : to;
+  next.splice(insertAt, 0, item);
+  const prevOrder = seaPoints.map((p) => p.id).join("\n");
+  const nextOrder = next.map((p) => p.id).join("\n");
+  if (prevOrder === nextOrder) return false;
+  seaPoints = next;
+  saveState({ listOrderChanged: true });
+  return true;
+}
+
+function bindPointListReorder() {
+  const list = $("#point-list");
+  if (!list || list.dataset.reorderBound) return;
+  list.dataset.reorderBound = "1";
+
+  list.addEventListener("dragstart", (e) => {
+    const handle = e.target.closest(".point-list-drag");
+    if (!handle) return;
+    const li = handle.closest(".point-list-item");
+    const id = li?.dataset.pointId;
+    if (!id) return;
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", id);
+    }
+    list.classList.add("point-list--dragging");
+    li?.classList.add("point-list-item--drag-source");
+  });
+
+  list.addEventListener("dragend", (e) => {
+    list.classList.remove("point-list--dragging");
+    list.querySelectorAll(".point-list-item--drag-source, .point-list-item--drag-over").forEach((el) => {
+      el.classList.remove("point-list-item--drag-source", "point-list-item--drag-over");
+    });
+    if (pointListReorder) {
+      pointListReorder = null;
+    }
+    void e;
+  });
+
+  list.addEventListener("dragover", (e) => {
+    const handle = e.target.closest(".point-list-drag");
+    const li = e.target.closest(".point-list-item");
+    if (!handle && !li) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    list.querySelectorAll(".point-list-item--drag-over").forEach((el) => {
+      if (el !== li) el.classList.remove("point-list-item--drag-over");
+    });
+    li?.classList.add("point-list-item--drag-over");
+  });
+
+  list.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const dragId = e.dataTransfer?.getData("text/plain") || "";
+    const li = e.target.closest(".point-list-item");
+    if (!dragId || !li) return;
+    const beforeId = li.dataset.pointId || "";
+    if (beforeId === dragId) return;
+    if (movePointInList(dragId, beforeId)) renderPointList();
+  });
+
+  list.addEventListener(
+    "pointerdown",
+    (e) => {
+      const handle = e.target.closest(".point-list-drag");
+      if (!handle || e.button !== 0) return;
+      const li = handle.closest(".point-list-item");
+      const id = li?.dataset.pointId;
+      if (!id) return;
+      pointListReorder = { id, pointerId: e.pointerId, startY: e.clientY };
+      handle.setPointerCapture(e.pointerId);
+      list.classList.add("point-list--dragging");
+      li.classList.add("point-list-item--drag-source");
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+
+  list.addEventListener("pointermove", (e) => {
+    if (!pointListReorder || pointListReorder.pointerId !== e.pointerId) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const li = el?.closest(".point-list-item");
+    list.querySelectorAll(".point-list-item--drag-over").forEach((node) => {
+      if (node !== li) node.classList.remove("point-list-item--drag-over");
+    });
+    li?.classList.add("point-list-item--drag-over");
+  });
+
+  list.addEventListener("pointerup", (e) => {
+    if (!pointListReorder || pointListReorder.pointerId !== e.pointerId) return;
+    const dragId = pointListReorder.id;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const li = el?.closest(".point-list-item");
+    const beforeId = li?.dataset.pointId || "";
+    list.classList.remove("point-list--dragging");
+    list.querySelectorAll(".point-list-item--drag-source, .point-list-item--drag-over").forEach((node) => {
+      node.classList.remove("point-list-item--drag-source", "point-list-item--drag-over");
+    });
+    pointListReorder = null;
+    if (beforeId && beforeId !== dragId && movePointInList(dragId, beforeId)) {
+      renderPointList();
+    }
+    const handle = e.target.closest(".point-list-drag");
+    if (handle?.hasPointerCapture?.(e.pointerId)) {
+      handle.releasePointerCapture(e.pointerId);
+    }
+  });
+
+  list.addEventListener("pointercancel", () => {
+    pointListReorder = null;
+    list.classList.remove("point-list--dragging");
+    list.querySelectorAll(".point-list-item--drag-source, .point-list-item--drag-over").forEach((el) => {
+      el.classList.remove("point-list-item--drag-source", "point-list-item--drag-over");
+    });
+  });
+}
+
 function renderPointList() {
   const empty = $("#point-empty");
   const list = $("#point-list");
@@ -861,12 +1042,20 @@ function renderPointList() {
     ...seaPoints.map((p) => {
       const li = document.createElement("li");
       li.className = "point-list-item";
+      li.dataset.pointId = p.id;
+      const handle = document.createElement("span");
+      handle.className = "point-list-drag";
+      handle.setAttribute("role", "button");
+      handle.setAttribute("tabindex", "0");
+      handle.setAttribute("aria-label", `${p.name} 순서 바꾸기`);
+      handle.draggable = true;
+      handle.textContent = "⋮⋮";
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "point-list-btn";
       btn.innerHTML = `<strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.address)}</span>`;
       btn.addEventListener("click", () => showDetailView(p.id));
-      li.append(btn);
+      li.append(handle, btn);
       return li;
     })
   );
@@ -1148,8 +1337,11 @@ function focusAfterMapSearchHintClose() {
   }
   const input = $("#map-search-input");
   if (input) {
-    input.value = "";
     input.focus();
+    const end = input.value.length;
+    if (typeof input.setSelectionRange === "function") {
+      input.setSelectionRange(end, end);
+    }
   }
 }
 
@@ -1274,7 +1466,6 @@ async function runMapSearch() {
   const resultsEl = $("#map-search-results");
   if (!q || !resultsEl || mapSearchInFlight) return;
   setMapSearchBusy(true);
-  setStatus("검색 중…");
   setMapSearchResultsVisible(false);
   await yieldForMapSearchUi();
   try {
@@ -1290,13 +1481,10 @@ async function runMapSearch() {
     setMapSearchResultsVisible(results.length > 0);
     if (results.length) {
       requestAnimationFrame(() => requestAnimationFrame(() => syncMapSearchResultsChrome()));
-      setStatus("");
     } else {
-      setStatus("");
       showMapSearchNoResultsDialog(q);
     }
   } catch {
-    setStatus("");
     showMapSearchNoResultsDialog(q);
   } finally {
     setMapSearchBusy(false);
@@ -1361,7 +1549,6 @@ function savePointFromMap() {
   seaPoints.unshift(point);
   saveState();
   renderPointList();
-  setStatus(`「${name}」 포인트를 저장했습니다.`);
   showDetailView(point.id, { replaceRoute: true });
 }
 
@@ -1417,7 +1604,6 @@ async function loadDetailData(point) {
   clearDetailPanels();
   showDetailLoadingPlaceholders();
 
-  setStatus("물때·날씨 불러오는 중…");
   const tideDates = Array.from({ length: TIDE_FORECAST_DAYS }, (_, i) => addDays(new Date(), i));
   const ymds = tideDates.map((d) => formatYmd(d));
   const [tideResults, weather, fishingBatch] = await Promise.all([
@@ -1425,7 +1611,6 @@ async function loadDetailData(point) {
     fetchWeather(point.lat, point.lon).catch(() => null),
     fetchFishingGoldenBatch(point.lat, point.lon, ymds).catch(() => null),
   ]);
-  setStatus("");
 
   const goldenPayload = buildGoldenTimePayload(tideResults, tideDates, weather, fishingBatch);
   renderTideForecast(tideResults, tideDates, point, goldenPayload);
@@ -2026,11 +2211,6 @@ function weatherEmoji(code) {
   return "☁️";
 }
 
-function setStatus(msg) {
-  const el = $("#sea-status");
-  if (el) el.textContent = msg;
-}
-
 function escapeHtml(s) {
   return String(s)
     .replace(/&/g, "&amp;")
@@ -2194,10 +2374,28 @@ function bindInstall() {
 function getAppPublicShareUrl() {
   const canonical = document.querySelector('link[rel="canonical"]')?.href?.trim();
   if (canonical) return canonical;
+  const metaUrl = document.querySelector('meta[property="og:url"]')?.content?.trim();
+  if (metaUrl) return metaUrl;
   const u = new URL(location.href);
   u.search = "";
   u.hash = "";
   return u.href;
+}
+
+async function shareAppPublicLink() {
+  const url = getAppPublicShareUrl();
+  const title = "물때첩 — 낚시 포인트 물때·날씨";
+  const text = "바다 포인트 물때·날씨를 확인하는 앱";
+  setStatus("");
+  try {
+    if (navigator.share) {
+      await navigator.share({ title, text, url });
+      return;
+    }
+  } catch (err) {
+    if (err?.name === "AbortError") return;
+  }
+  await copyNavText(url, "앱 주소 링크를 복사했습니다. 카톡 등에 붙여 넣으세요.");
 }
 
 function qrCodeImageUrl(text, size = 512) {
@@ -2217,9 +2415,11 @@ function formatAppShareUrlDisplay(absoluteUrl) {
 function renderAppSharePage() {
   const url = getAppPublicShareUrl();
   const displayUrl = formatAppShareUrlDisplay(url);
-  const urlEl = $("#app-share-url");
+  const hostEl = $("#app-share-url-host");
   const qrImg = $("#app-share-qr");
-  if (urlEl) urlEl.textContent = displayUrl;
+  const shareBtn = $("#app-share-url-btn");
+  if (hostEl) hostEl.textContent = displayUrl;
+  if (shareBtn) shareBtn.setAttribute("aria-label", `${displayUrl} 주소 링크 공유`);
   if (qrImg) {
     qrImg.src = qrCodeImageUrl(url, 512);
     qrImg.alt = `물때첩 앱 주소 QR 코드 — ${displayUrl}`;
@@ -2241,6 +2441,9 @@ function showAppShareView(opts = {}) {
 function bindAppShareUi() {
   $("#app-share-btn")?.addEventListener("click", () => {
     showAppShareView();
+  });
+  $("#app-share-url-btn")?.addEventListener("click", () => {
+    shareAppPublicLink().catch(() => {});
   });
   $("#btn-back-from-app-share")?.addEventListener("click", () => {
     setStatus("");
