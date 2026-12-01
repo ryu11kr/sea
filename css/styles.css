@@ -381,7 +381,7 @@ body.sea-link-share-page .sea-wrap {
 .map-search-input {
   flex: 1;
   min-width: 0;
-  padding-right: 2.65rem;
+  padding-right: 0.5rem;
 }
 
 /* 검색창 X(지우기) — 터치하기 쉽게 */
