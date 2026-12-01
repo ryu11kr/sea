@@ -1701,12 +1701,14 @@ body.sea-pc #detail-nav-tmap {
 
 .forecast-day-title {
   margin: 0 0 0.55rem;
-  padding: 0.5rem 0.9rem;
+  padding: 0.5rem 0.5rem;
   font-size: clamp(1.15rem, 4.2vw, 1.28rem);
   font-weight: 800;
   line-height: 1.35;
   color: var(--brand-deep);
+  letter-spacing: -0.04rem;
   display: inline-block;
+  width: 100%;
   max-width: 100%;
   background: var(--bg-raised);
   border: 2px solid var(--brand);
