@@ -1116,6 +1116,7 @@ body.sea-pc #detail-nav-tmap {
   font-size: 0.98rem;
   color: var(--muted);
   font-weight: 600;
+  letter-spacing: -0.09rem;
 }
 
 .golden-time-empty {
