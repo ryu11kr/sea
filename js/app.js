@@ -62,6 +62,10 @@ let mapCenter = { lat: 37.5665, lon: 126.978 };
 /** @type {{ lat: number, lon: number } | null} */
 let mapSavedCenter = null;
 let addressDebounce = null;
+/** 검색으로 고른 주소 — 지도 moveend 역지오코딩이 덮어쓰지 않게 */
+/** @type {{ lat: number, lon: number, text: string } | null} */
+let mapPinnedCenterAddress = null;
+const MAP_PIN_ADDR_EPS = 0.00012;
 let mapSearchInFlight = false;
 let mapSearchHintBound = false;
 /** @type {"search" | "point-save"} */
@@ -871,19 +875,30 @@ function showDetailView(pointId, opts = {}) {
   $("#detail-point-name").textContent = point.name;
   const addrEl = $("#detail-address");
   if (addrEl) {
-    addrEl.textContent = pointNeedsRoadAddressResolve(point.address)
-      ? "주소 확인 중…"
-      : point.address || `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
+    const initial = point.address?.trim();
+    addrEl.textContent =
+      initial && !looksLikeCoordinateAddress(initial)
+        ? initial
+        : pointNeedsRoadAddressResolve(point.address)
+          ? "주소 확인 중…"
+          : initial || `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
   }
   if (point._ephemeral) {
     void fetchGeocode({ lat: point.lat, lon: point.lon })
       .then((data) => {
-        if (addrEl) {
-          addrEl.textContent = pickRoadFirstAddressLine(data, point.lat, point.lon);
-        }
+        if (!addrEl) return;
+        const line = pickRoadFirstAddressLine(data, point.lat, point.lon);
+        addrEl.textContent = looksLikeCoordinateAddress(line)
+          ? point.address?.trim() || line
+          : line;
       })
-      .catch(() => {});
-  } else if (point.id) {
+      .catch(() => {
+        if (addrEl) {
+          addrEl.textContent =
+            point.address?.trim() || `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
+        }
+      });
+  } else if (point.id && pointNeedsRoadAddressResolve(point.address)) {
     void refreshPointRoadAddress(point.id, { persist: true });
   }
   syncDetailActionButtons(point);
@@ -1231,6 +1246,22 @@ function looksLikeCoordinateAddress(text) {
 }
 
 /** @param {Record<string, unknown>} data @param {number} lat @param {number} lon */
+function pinMapCenterAddress(lat, lon, text) {
+  const line = String(text || "").trim();
+  if (!line || looksLikeCoordinateAddress(line)) return;
+  mapPinnedCenterAddress = { lat, lon, text: line };
+}
+
+function pinnedMapCenterAddressFor(lat, lon) {
+  const pin = mapPinnedCenterAddress;
+  if (!pin) return null;
+  if (Math.abs(lat - pin.lat) > MAP_PIN_ADDR_EPS || Math.abs(lon - pin.lon) > MAP_PIN_ADDR_EPS) {
+    mapPinnedCenterAddress = null;
+    return null;
+  }
+  return pin.text;
+}
+
 function pickRoadFirstAddressLine(data, lat, lon) {
   const road = String(data?.roadAddress ?? "").trim();
   if (road) return road;
@@ -1252,6 +1283,8 @@ function pointNeedsRoadAddressResolve(address) {
 }
 
 async function resolveMapCenterAddressForSave() {
+  const pinned = pinnedMapCenterAddressFor(mapCenter.lat, mapCenter.lon);
+  if (pinned) return pinned;
   const addrEl = $("#map-center-address");
   const pending = addrEl?.textContent?.trim() || "";
   if (pending && pending !== "주소 확인 중…" && !looksLikeCoordinateAddress(pending)) {
@@ -1272,15 +1305,16 @@ async function resolveMapCenterAddressForSave() {
 async function refreshPointRoadAddress(pointId, { persist = true } = {}) {
   const point = seaPoints.find((p) => p.id === pointId);
   if (!point || !pointNeedsRoadAddressResolve(point.address)) return;
+  const addrEl = $("#detail-address");
+  const showOnDetail = addrEl && (activePointId === pointId || editPointId === pointId);
   try {
     const data = await fetchGeocode({ lat: point.lat, lon: point.lon });
     const line = pickRoadFirstAddressLine(data, point.lat, point.lon);
-    if (looksLikeCoordinateAddress(line)) return;
-    const addrEl = $("#detail-address");
-    if (addrEl && (activePointId === pointId || editPointId === pointId)) {
-      addrEl.textContent = line;
-    }
-    if (persist && line !== point.address) {
+    const display = looksLikeCoordinateAddress(line)
+      ? point.address?.trim() || line
+      : line;
+    if (showOnDetail) addrEl.textContent = display;
+    if (persist && !looksLikeCoordinateAddress(line) && line !== point.address) {
       const idx = seaPoints.findIndex((p) => p.id === pointId);
       if (idx >= 0) {
         seaPoints[idx] = { ...seaPoints[idx], address: line };
@@ -1289,12 +1323,24 @@ async function refreshPointRoadAddress(pointId, { persist = true } = {}) {
       }
     }
   } catch {
-    /* ignore */
+    if (showOnDetail) {
+      addrEl.textContent =
+        point.address?.trim() || `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
+    }
   }
 }
 
 async function refreshCenterAddress() {
   const addrEl = $("#map-center-address");
+  const pinned = pinnedMapCenterAddressFor(mapCenter.lat, mapCenter.lon);
+  if (pinned) {
+    applyMapCenterAddress(pinned);
+    return;
+  }
+  const prev = addrEl?.textContent?.trim() || "";
+  if (addrEl && prev && prev !== "주소 확인 중…" && !looksLikeCoordinateAddress(prev)) {
+    return;
+  }
   if (addrEl) addrEl.textContent = "주소 확인 중…";
   try {
     const data = await fetchGeocode({ lat: mapCenter.lat, lon: mapCenter.lon });
@@ -1382,7 +1428,8 @@ function selectMapSearchResult(r) {
   mapCenter = { lat: r.lat, lon: r.lon };
   map?.setView([r.lat, r.lon], 15);
   setMapSearchResultsVisible(false);
-  const line = mapSearchPrimaryLine(r);
+  const line = mapSearchPrimaryLine(r) || String(r.address || r.title || "").trim();
+  pinMapCenterAddress(r.lat, r.lon, line);
   if (line) applyMapCenterAddress(line);
   else refreshCenterAddress();
 }

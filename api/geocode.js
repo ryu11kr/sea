@@ -333,6 +333,63 @@ export default async function handler(req, res) {
 
   const kakaoKey = (process.env.KAKAO_REST_KEY || "").trim();
 
+  if (req.query.selftest === "1") {
+    const looksWrong = /^sk_(live|test)_/i.test(kakaoKey) || /^rk_/i.test(kakaoKey);
+    /** @type {{ search: string, reverse: string, reverseSample?: string }} */
+    const tests = { search: "skip", reverse: "skip" };
+    if (!kakaoKey) {
+      res.status(200).json({
+        kakaoKeyConfigured: false,
+        kakaoKeyLooksInvalid: false,
+        hint: "Vercel에 KAKAO_REST_KEY를 추가한 뒤 Redeploy 하세요.",
+        tests,
+      });
+      return;
+    }
+    try {
+      const { results: searchHits } = await kakaoSearch(kakaoKey, "서울역");
+      tests.search = searchHits.length ? "ok" : "empty";
+    } catch {
+      tests.search = "error";
+    }
+    try {
+      const probeLat = 37.5665;
+      const probeLon = 126.978;
+      const r = await fetch(
+        `https://dapi.kakao.com/v2/local/geo/coord2address.json?x=${probeLon}&y=${probeLat}&input_coord=WGS84`,
+        { headers: { Authorization: `KakaoAK ${kakaoKey}` } }
+      );
+      const data = await r.json();
+      const doc = data.documents?.[0];
+      const sample = kakaoFormatAddressLine(doc?.road_address, doc?.address);
+      if (doc && sample) {
+        tests.reverse = "ok";
+        tests.reverseSample = sample;
+      } else {
+        tests.reverse = r.ok ? "empty" : `http_${r.status}`;
+        if (data?.message) tests.reverse = String(data.message).slice(0, 80);
+      }
+    } catch {
+      tests.reverse = "error";
+    }
+    res.status(200).json({
+      kakaoKeyConfigured: true,
+      keyPrefix: `${kakaoKey.slice(0, 6)}…`,
+      kakaoKeyLooksInvalid: looksWrong,
+      invalidKeyHint: looksWrong
+        ? "REST API 키는 보통 32자 영숫자입니다. sk_live/sk_test는 Stripe 등 다른 서비스 키 형식입니다."
+        : null,
+      tests,
+      hint:
+        tests.search === "ok" && tests.reverse === "ok"
+          ? "카카오 검색·역지오코딩 모두 정상입니다."
+          : tests.search === "ok" && tests.reverse !== "ok"
+            ? "키는 있으나 역지오코딩이 비어 있습니다. 앱에서 '로컬'·'좌표→주소' API 권한과 키 종류(REST)를 확인하세요."
+            : "키 또는 카카오 앱 설정을 확인하세요.",
+    });
+    return;
+  }
+
   const suggest =
     req.query.suggest === "1" ||
     req.query.suggest === "true" ||
@@ -389,16 +446,35 @@ export default async function handler(req, res) {
         const doc = data.documents?.[0];
         const roadOnly = kakaoFormatAddressLine(doc?.road_address, null);
         const landOnly = String(doc?.address?.address_name || "").trim();
-        const addr =
-          roadOnly ||
-          kakaoFormatAddressLine(doc?.road_address, doc?.address) ||
-          landOnly ||
-          `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`;
+        const kakaoLine =
+          roadOnly || kakaoFormatAddressLine(doc?.road_address, doc?.address) || landOnly;
+        if (kakaoLine) {
+          res.status(200).json({
+            provider: "kakao",
+            address: kakaoLine,
+            roadAddress: roadOnly || null,
+            landAddress: landOnly || null,
+          });
+          return;
+        }
+        const kakaoFail = !r.ok
+          ? `http_${r.status}`
+          : data?.message
+            ? String(data.message).slice(0, 120)
+            : "no_documents";
+        const rev = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=18&accept-language=ko`,
+          { headers: { "User-Agent": "SeaTidePWA/1.0 (sea.uxpwa.com)" } }
+        );
+        const nom = await rev.json();
+        const nomAddr = nom.display_name || `${lat}, ${lon}`;
         res.status(200).json({
-          provider: "kakao",
-          address: addr,
-          roadAddress: roadOnly || null,
-          landAddress: landOnly || null,
+          provider: "nominatim",
+          address: nomAddr,
+          roadAddress: null,
+          landAddress: null,
+          kakaoReverseFailed: kakaoFail,
+          hint: "카카오 역지오 실패 시 대략 주소(O SM)로 표시합니다. 검색으로 고른 도로명은 저장 시 그대로 씁니다.",
         });
         return;
       }

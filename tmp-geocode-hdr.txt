@@ -1,0 +1,12 @@
+HTTP/1.1 200 OK
+Age: 0
+Cache-Control: no-store
+Content-Length: 90
+Content-Type: application/json; charset=utf-8
+Date: Tue, 01 Dec 2026 03:32:08 GMT
+Etag: W/"5a-WnQfz1uXjPKxjQ4QhGmcAfjP0cs"
+Server: Vercel
+Strict-Transport-Security: max-age=63072000
+X-Vercel-Cache: MISS
+X-Vercel-Id: icn1::iad1::8v7gn-1796095928601-9e0bb4cfd2ca
+
