@@ -1337,10 +1337,6 @@ async function refreshCenterAddress() {
     applyMapCenterAddress(pinned);
     return;
   }
-  const prev = addrEl?.textContent?.trim() || "";
-  if (addrEl && prev && prev !== "주소 확인 중…" && !looksLikeCoordinateAddress(prev)) {
-    return;
-  }
   if (addrEl) addrEl.textContent = "주소 확인 중…";
   try {
     const data = await fetchGeocode({ lat: mapCenter.lat, lon: mapCenter.lon });
