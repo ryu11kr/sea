@@ -836,7 +836,19 @@ async function shareActivePointLink() {
   await copyNavText(url, "포인트 링크를 복사했습니다. 카톡 등에 붙여 넣으세요.");
 }
 
+/** 목록·상세는 같은 document 스크롤 — 화면 전환 시 맨 위로 */
+function scrollSeaMainToTop() {
+  if (document.body.classList.contains("sea-modal-scroll-lock")) {
+    return;
+  }
+  window.scrollTo(0, 0);
+}
+
 function showListView(opts = {}) {
+  const fromSubView =
+    Boolean($("#view-detail") && !$("#view-detail").hasAttribute("hidden")) ||
+    Boolean($("#view-app-share") && !$("#view-app-share").hasAttribute("hidden"));
+
   collapseDetailPointManage();
   destroyAllMaps();
   activePointId = null;
@@ -853,6 +865,7 @@ function showListView(opts = {}) {
   if (!opts.skipRoute) {
     commitSeaRoute({ view: "list" }, { replace: Boolean(opts.replaceRoute) });
   }
+  if (fromSubView) scrollSeaMainToTop();
   setStatus("");
 }
 
@@ -875,6 +888,8 @@ function showMapView(opts = {}) {
  * @param {string | SeaPoint} pointId
  */
 function showDetailView(pointId, opts = {}) {
+  const enteringFromList = Boolean($("#view-list") && !$("#view-list").hasAttribute("hidden"));
+
   collapseDetailPointManage();
   resetDetailDataFolds();
   ephemeralDetailPoint = null;
@@ -948,6 +963,7 @@ function showDetailView(pointId, opts = {}) {
       commitSeaRoute({ view: "point", id: activePointId }, { replace: replaceRoute });
     }
   }
+  if (enteringFromList) scrollSeaMainToTop();
 }
 
 function syncHomeIntro() {
