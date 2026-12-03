@@ -151,12 +151,6 @@ function appendLunarDaysCell(parent, days, highlightLunarDay) {
 
   const inner = document.createElement("div");
   inner.className = "tide-ref-lunar-inner";
-  if (isTodayRow) {
-    const badge = document.createElement("span");
-    badge.className = "tide-ref-badge";
-    badge.textContent = "오늘";
-    inner.append(badge);
-  }
 
   const nums = document.createElement("span");
   nums.className = "tide-ref-lunar-nums";
@@ -177,6 +171,13 @@ function appendLunarDaysCell(parent, days, highlightLunarDay) {
     nums.append(span);
   });
   inner.append(nums);
+
+  if (isTodayRow) {
+    const badge = document.createElement("span");
+    badge.className = "tide-ref-badge";
+    badge.textContent = "오늘";
+    inner.append(badge);
+  }
   td.append(inner);
   parent.append(td);
 }

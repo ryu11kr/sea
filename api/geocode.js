@@ -36,6 +36,125 @@ function looksLikeRoadAddress(compact) {
   return /[가-힣](?:대로|로|길)\d/.test(compact) || /\d+[가-힣]*(?:대로|로|길)/.test(compact);
 }
 
+const NOMINATIM_HEADERS = { "User-Agent": "SeaTidePWA/1.0 (sea.uxpwa.com)" };
+
+/** @param {string} line */
+function nominatimLineHasRoadHint(line) {
+  const t = String(line || "").replace(/\s+/g, "");
+  return /[가-힣\d]*(?:대로|로|길)\d|[가-힣\d]+(?:대로|로|길)/.test(t);
+}
+
+/** @param {string} displayName */
+function nominatimRoadHintFromDisplay(displayName) {
+  const full = String(displayName || "").trim();
+  if (!full) return "";
+  const parts = full.split(",").map((s) => s.trim()).filter(Boolean);
+  for (const p of parts) {
+    if (nominatimLineHasRoadHint(p)) return p;
+  }
+  if (nominatimLineHasRoadHint(full)) return parts.slice(0, 4).join(", ");
+  return "";
+}
+
+/**
+ * @param {string} kakaoKey
+ * @param {number} lat
+ * @param {number} lon
+ */
+async function fetchKakaoCoord2Address(kakaoKey, lat, lon) {
+  const headers = { Authorization: `KakaoAK ${kakaoKey}` };
+  const r = await fetch(
+    `https://dapi.kakao.com/v2/local/geo/coord2address.json?x=${lon}&y=${lat}&input_coord=WGS84`,
+    { headers }
+  );
+  const data = await r.json();
+  const doc = data.documents?.[0];
+  const roadOnly = doc ? kakaoFormatAddressLine(doc.road_address, null) : "";
+  const landOnly = String(doc?.address?.address_name || "").trim();
+  const line = roadOnly || (doc ? kakaoFormatAddressLine(doc.road_address, doc.address) : "") || landOnly;
+  return { ok: r.ok, data, doc, roadOnly, landOnly, line };
+}
+
+/**
+ * 바다·갯바위 등 도로명이 없는 좌표 — 주변을 조금씩 옮겨 가장 가까운 도로명역지오
+ * @param {string} kakaoKey
+ * @param {number} lat
+ * @param {number} lon
+ */
+async function kakaoNearestRoadAt(kakaoKey, lat, lon) {
+  const latRad = (lat * Math.PI) / 180;
+  const meterToLat = 1 / 111320;
+  const meterToLon = 1 / (111320 * Math.max(0.2, Math.cos(latRad)));
+  const radiiM = [25, 50, 100, 200, 400, 700];
+  const dirs = 8;
+  /** @type {{ road: string, km: number } | null} */
+  let closest = null;
+
+  for (const meters of radiiM) {
+    const dLat = meters * meterToLat;
+    const dLon = meters * meterToLon;
+    for (let i = 0; i < dirs; i++) {
+      const a = (i * Math.PI * 2) / dirs;
+      const tLat = lat + dLat * Math.cos(a);
+      const tLon = lon + dLon * Math.sin(a);
+      const hit = await fetchKakaoCoord2Address(kakaoKey, tLat, tLon);
+      if (!hit.roadOnly) continue;
+      const km = haversineKm(lat, lon, tLat, tLon);
+      if (!closest || km < closest.km) closest = { road: hit.roadOnly, km };
+    }
+    if (closest) break;
+  }
+  return closest;
+}
+
+/**
+ * @param {number} lat
+ * @param {number} lon
+ */
+async function nominatimReverseDisplay(lat, lon) {
+  const rev = await fetch(
+    `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=18&accept-language=ko`,
+    { headers: NOMINATIM_HEADERS }
+  );
+  const nom = await rev.json();
+  return String(nom.display_name || "").trim();
+}
+
+/**
+ * @param {number} lat
+ * @param {number} lon
+ */
+async function nominatimNearestRoadAt(lat, lon) {
+  const exact = await nominatimReverseDisplay(lat, lon);
+  const exactRoad = nominatimRoadHintFromDisplay(exact);
+  if (exactRoad) return { road: exactRoad, km: 0 };
+
+  const latRad = (lat * Math.PI) / 180;
+  const meterToLat = 1 / 111320;
+  const meterToLon = 1 / (111320 * Math.max(0.2, Math.cos(latRad)));
+  const radiiM = [40, 90, 180, 350];
+  const dirs = 8;
+  /** @type {{ road: string, km: number } | null} */
+  let closest = null;
+
+  for (const meters of radiiM) {
+    const dLat = meters * meterToLat;
+    const dLon = meters * meterToLon;
+    for (let i = 0; i < dirs; i++) {
+      const a = (i * Math.PI * 2) / dirs;
+      const tLat = lat + dLat * Math.cos(a);
+      const tLon = lon + dLon * Math.sin(a);
+      const line = await nominatimReverseDisplay(tLat, tLon);
+      const road = nominatimRoadHintFromDisplay(line);
+      if (!road) continue;
+      const km = haversineKm(lat, lon, tLat, tLon);
+      if (!closest || km < closest.km) closest = { road, km };
+    }
+    if (closest) break;
+  }
+  return closest;
+}
+
 /**
  * @param {string} q
  * @returns {string[]}
@@ -437,58 +556,89 @@ export default async function handler(req, res) {
     }
 
     if (lat != null && lon != null) {
+      const latN = Number(lat);
+      const lonN = Number(lon);
+
       if (kakaoKey) {
-        const r = await fetch(
-          `https://dapi.kakao.com/v2/local/geo/coord2address.json?x=${lon}&y=${lat}&input_coord=WGS84`,
-          { headers: { Authorization: `KakaoAK ${kakaoKey}` } }
-        );
-        const data = await r.json();
-        const doc = data.documents?.[0];
-        const roadOnly = kakaoFormatAddressLine(doc?.road_address, null);
-        const landOnly = String(doc?.address?.address_name || "").trim();
-        const kakaoLine =
-          roadOnly || kakaoFormatAddressLine(doc?.road_address, doc?.address) || landOnly;
-        if (kakaoLine) {
+        const hit = await fetchKakaoCoord2Address(kakaoKey, latN, lonN);
+        let roadOnly = hit.roadOnly;
+        let nearestMeta = /** @type {Record<string, unknown>} */ ({});
+
+        if (!roadOnly) {
+          const near = await kakaoNearestRoadAt(kakaoKey, latN, lonN);
+          if (near) {
+            roadOnly = near.road;
+            nearestMeta = {
+              nearestRoadApprox: true,
+              nearestRoadMeters: Math.max(1, Math.round(near.km * 1000)),
+            };
+          }
+        }
+
+        const landOnly = hit.landOnly;
+        const kakaoLine = roadOnly || hit.line;
+        if (kakaoLine || landOnly) {
           res.status(200).json({
             provider: "kakao",
-            address: kakaoLine,
+            address: kakaoLine || landOnly,
             roadAddress: roadOnly || null,
             landAddress: landOnly || null,
+            ...nearestMeta,
           });
           return;
         }
-        const kakaoFail = !r.ok
-          ? `http_${r.status}`
-          : data?.message
-            ? String(data.message).slice(0, 120)
+
+        const kakaoFail = !hit.ok
+          ? `http_${hit.data?.code || "fail"}`
+          : hit.data?.message
+            ? String(hit.data.message).slice(0, 120)
             : "no_documents";
-        const rev = await fetch(
-          `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=18&accept-language=ko`,
-          { headers: { "User-Agent": "SeaTidePWA/1.0 (sea.uxpwa.com)" } }
-        );
-        const nom = await rev.json();
-        const nomAddr = nom.display_name || `${lat}, ${lon}`;
+        const nomAddr = await nominatimReverseDisplay(latN, lonN);
+        let nomRoad = nominatimRoadHintFromDisplay(nomAddr);
+        const nearNom = nomRoad ? null : await nominatimNearestRoadAt(latN, lonN);
+        if (!nomRoad && nearNom) {
+          nomRoad = nearNom.road;
+          nearestMeta = {
+            nearestRoadApprox: true,
+            nearestRoadMeters: Math.max(1, Math.round(nearNom.km * 1000)),
+          };
+        }
         res.status(200).json({
           provider: "nominatim",
-          address: nomAddr,
-          roadAddress: null,
+          address: nomAddr || `${latN}, ${lonN}`,
+          roadAddress: nomRoad || null,
           landAddress: null,
           kakaoReverseFailed: kakaoFail,
-          hint: "카카오 역지오 실패 시 대략 주소(O SM)로 표시합니다. 검색으로 고른 도로명은 저장 시 그대로 씁니다.",
+          ...nearestMeta,
+          hint: nomRoad
+            ? null
+            : "카카오·OSM 모두 도로명을 찾지 못했습니다. 검색으로 고른 도로명은 저장 시 그대로 씁니다.",
         });
         return;
       }
 
-      const rev = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=18&accept-language=ko`,
-        { headers: { "User-Agent": "SeaTidePWA/1.0 (sea.uxpwa.com)" } }
-      );
-      const data = await rev.json();
-      const addr = data.display_name || `${lat}, ${lon}`;
+      const nomAddr = await nominatimReverseDisplay(latN, lonN);
+      let roadOnly = nominatimRoadHintFromDisplay(nomAddr);
+      /** @type {Record<string, unknown>} */
+      let nearestMeta = {};
+      if (!roadOnly) {
+        const near = await nominatimNearestRoadAt(latN, lonN);
+        if (near) {
+          roadOnly = near.road;
+          nearestMeta = {
+            nearestRoadApprox: true,
+            nearestRoadMeters: Math.max(1, Math.round(near.km * 1000)),
+          };
+        }
+      }
       res.status(200).json({
         provider: "nominatim",
-        address: addr,
-        hint: "도로명주소는 카카오 연동(서버 KAKAO_REST_KEY)이 있을 때 정확합니다.",
+        address: nomAddr || `${latN}, ${lonN}`,
+        roadAddress: roadOnly || null,
+        ...nearestMeta,
+        hint: roadOnly
+          ? "도로명은 핀 근처(OSM·카카오 없음) 추정입니다. Vercel KAKAO_REST_KEY로 더 정확히 표시할 수 있습니다."
+          : "도로명주소는 카카오 연동(서버 KAKAO_REST_KEY)이 있을 때 정확합니다.",
       });
       return;
     }

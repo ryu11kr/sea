@@ -66,6 +66,8 @@ let addressDebounce = null;
 /** @type {{ lat: number, lon: number, text: string } | null} */
 let mapPinnedCenterAddress = null;
 const MAP_PIN_ADDR_EPS = 0.00012;
+const MAP_TILE_MAX_ZOOM = 19;
+const MAP_DEFAULT_ZOOM = MAP_TILE_MAX_ZOOM;
 let mapSearchInFlight = false;
 let mapSearchHintBound = false;
 /** @type {"search" | "point-save"} */
@@ -100,9 +102,37 @@ const installBtn = document.querySelector("#install-btn");
 /** @type {BeforeInstallPromptEvent | null} */
 let deferredPrompt = window.__pwaDeferredInstall || null;
 
+/** 삼성 인터넷 등: 홈·목록에서 브라우저 핀치 확대 차단 (지도만 허용) */
+function bindSamsungPinchGuard() {
+  if (!document.body.classList.contains("sea-app")) return;
+
+  const allowPinch = (target) =>
+    target instanceof Element && Boolean(target.closest("#map-container, #detail-map-container"));
+
+  const blockTwoFinger = (e) => {
+    if (e.touches.length < 2) return;
+    if (allowPinch(e.target)) return;
+    e.preventDefault();
+  };
+
+  document.addEventListener("touchstart", blockTwoFinger, { passive: false, capture: true });
+  document.addEventListener("touchmove", blockTwoFinger, { passive: false, capture: true });
+
+  const blockPageGesture = (e) => {
+    if (!document.body.classList.contains("sea-app")) return;
+    if (allowPinch(e.target)) return;
+    e.preventDefault();
+  };
+
+  ["gesturestart", "gesturechange", "gestureend"].forEach((type) => {
+    document.addEventListener(type, blockPageGesture, { passive: false });
+  });
+}
+
 function init() {
   if (!document.body.classList.contains("sea-app")) return;
   document.body.classList.toggle("sea-pc", isPcUa());
+  bindSamsungPinchGuard();
   loadState();
   window.dispatchEvent(
     new CustomEvent("sea-points-changed", { detail: { count: seaPoints.length } })
@@ -596,10 +626,10 @@ async function showWalkRouteFromParking(point, parking, ui = {}) {
         [bounds.getSouth(), bounds.getWest()],
         [bounds.getNorth(), bounds.getEast()],
       ];
-      detailMap.fitBounds(bounds.pad(0.15), { maxZoom: 17 });
+      detailMap.fitBounds(bounds.pad(0.15), { maxZoom: MAP_TILE_MAX_ZOOM });
     } catch {
       detailWalkFitBounds = null;
-      detailMap.setView([point.lat, point.lon], 16);
+      detailMap.setView([point.lat, point.lon], MAP_DEFAULT_ZOOM);
     }
 
     requestAnimationFrame(() => {
@@ -1081,7 +1111,7 @@ function startNewPointOnMap(opts = {}) {
     (pos) => {
       mapCenter = { lat: pos.coords.latitude, lon: pos.coords.longitude };
       if (map) {
-        map.setView([mapCenter.lat, mapCenter.lon], 15);
+        map.setView([mapCenter.lat, mapCenter.lon], MAP_DEFAULT_ZOOM);
         refreshCenterAddress();
       }
     },
@@ -1104,7 +1134,7 @@ function startMapView(opts = {}) {
   }
   updateMapRecenterButton();
   if (map) {
-    map.setView([mapCenter.lat, mapCenter.lon], 15);
+    map.setView([mapCenter.lat, mapCenter.lon], MAP_DEFAULT_ZOOM);
     refreshCenterAddress();
   }
 }
@@ -1122,7 +1152,7 @@ function updateMapRecenterButton() {
 function recenterMapToSaved() {
   if (!mapSavedCenter || !map) return;
   mapCenter = { lat: mapSavedCenter.lat, lon: mapSavedCenter.lon };
-  map.setView([mapSavedCenter.lat, mapSavedCenter.lon], 15);
+  map.setView([mapSavedCenter.lat, mapSavedCenter.lon], MAP_DEFAULT_ZOOM);
   refreshCenterAddress();
   setMapSearchResultsVisible(false);
 }
@@ -1133,13 +1163,13 @@ function recenterDetailMapToPoint() {
   if (detailWalkFitBounds) {
     try {
       const b = L.latLngBounds(detailWalkFitBounds);
-      detailMap.fitBounds(b.pad(0.12), { maxZoom: 17 });
+      detailMap.fitBounds(b.pad(0.12), { maxZoom: MAP_TILE_MAX_ZOOM });
       return;
     } catch {
       /* fall through */
     }
   }
-  detailMap.setView([point.lat, point.lon], 15);
+  detailMap.setView([point.lat, point.lon], MAP_DEFAULT_ZOOM);
   detailMapMarker?.setLatLng([point.lat, point.lon]);
   detailMapMarker?.openPopup();
 }
@@ -1178,10 +1208,10 @@ function initMapIfNeeded() {
   }
   map = L.map(el, { zoomControl: true, attributionControl: true }).setView(
     [mapCenter.lat, mapCenter.lon],
-    14
+    MAP_DEFAULT_ZOOM
   );
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
+    maxZoom: MAP_TILE_MAX_ZOOM,
     attribution: "&copy; OpenStreetMap"
   }).addTo(map);
 
@@ -1224,9 +1254,9 @@ function initDetailMap(point) {
     zoomControl: true,
     attributionControl: true,
     scrollWheelZoom: true
-  }).setView([point.lat, point.lon], 15);
+  }).setView([point.lat, point.lon], MAP_DEFAULT_ZOOM);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
+    maxZoom: MAP_TILE_MAX_ZOOM,
     attribution: "&copy; OpenStreetMap"
   }).addTo(detailMap);
   detailMapMarker = L.marker([point.lat, point.lon]).addTo(detailMap);
@@ -1264,7 +1294,16 @@ function pinnedMapCenterAddressFor(lat, lon) {
 
 function pickRoadFirstAddressLine(data, lat, lon) {
   const road = String(data?.roadAddress ?? "").trim();
-  if (road) return road;
+  if (road) {
+    if (data?.nearestRoadApprox) {
+      const m = Number(data?.nearestRoadMeters);
+      if (Number.isFinite(m) && m > 0) {
+        return `${road} (핀 근처 도로명, 약 ${m}m)`;
+      }
+      return `${road} (핀 근처 도로명)`;
+    }
+    return road;
+  }
   const line = String(data?.address ?? "").trim();
   if (line && !looksLikeCoordinateAddress(line)) {
     if (data?.provider === "nominatim") {
@@ -1422,7 +1461,7 @@ function mapSearchSecondaryLine(r) {
 
 function selectMapSearchResult(r) {
   mapCenter = { lat: r.lat, lon: r.lon };
-  map?.setView([r.lat, r.lon], 15);
+  map?.setView([r.lat, r.lon], MAP_DEFAULT_ZOOM);
   setMapSearchResultsVisible(false);
   const line = mapSearchPrimaryLine(r) || String(r.address || r.title || "").trim();
   pinMapCenterAddress(r.lat, r.lon, line);
@@ -1440,7 +1479,7 @@ function resolveMapSearchOrigin() {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         mapCenter = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        if (map) map.setView([mapCenter.lat, mapCenter.lon], map.getZoom() || 15);
+        if (map) map.setView([mapCenter.lat, mapCenter.lon], map.getZoom() || MAP_DEFAULT_ZOOM);
         resolve(mapCenter);
       },
       () => useMapCenter(),
