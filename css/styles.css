@@ -638,6 +638,8 @@ body.sea-link-share-page .sea-wrap {
   cursor: pointer;
 }
 
+.map-recenter-btn.re-point-roll {
+  margin-top: 0.55rem;
 .map-recenter-btn[hidden] {
   display: none !important;
 }
