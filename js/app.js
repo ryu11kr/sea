@@ -322,9 +322,25 @@ function bindUi() {
   bindDetailNavUi();
 }
 
+/** UI용 주소 꼬리말(핀 근처 도로명 등) — 카카오·티맵 검색·저장 시 제거 */
+function scrubAddressAnnotationSuffixes(text) {
+  let line = String(text || "").trim();
+  if (!line) return line;
+  const suffixes = [
+    /\s*\(핀\s*근처\s*도로명(?:\s*,\s*약\s*\d+\s*m)?\)\s*$/iu,
+    /\s*\(대략\s*위치\s*[—–-]\s*도로명은\s*검색으로\s*맞춰\s*주세요\)\s*$/u,
+  ];
+  let prev = "";
+  while (prev !== line) {
+    prev = line;
+    for (const re of suffixes) line = line.replace(re, "").trim();
+  }
+  return line;
+}
+
 function navSearchLabel(point) {
   const name = String(point.name || "").trim();
-  const addr = String(point.address || "").trim();
+  const addr = scrubAddressAnnotationSuffixes(point.address);
   const coord = `${Number(point.lat).toFixed(5)}, ${Number(point.lon).toFixed(5)}`;
   if (name && addr && !addr.includes(name)) return `${name} · ${addr}`;
   if (name) return name;
@@ -1331,16 +1347,7 @@ function pinnedMapCenterAddressFor(lat, lon) {
 
 function pickRoadFirstAddressLine(data, lat, lon) {
   const road = String(data?.roadAddress ?? "").trim();
-  if (road) {
-    if (data?.nearestRoadApprox) {
-      const m = Number(data?.nearestRoadMeters);
-      if (Number.isFinite(m) && m > 0) {
-        return `${road} (핀 근처 도로명, 약 ${m}m)`;
-      }
-      return `${road} (핀 근처 도로명)`;
-    }
-    return road;
-  }
+  if (road) return road;
   const line = String(data?.address ?? "").trim();
   if (line && !looksLikeCoordinateAddress(line)) {
     if (data?.provider === "nominatim") {
@@ -1360,21 +1367,23 @@ function pointNeedsRoadAddressResolve(address) {
 
 async function resolveMapCenterAddressForSave() {
   const pinned = pinnedMapCenterAddressFor(mapCenter.lat, mapCenter.lon);
-  if (pinned) return pinned;
+  if (pinned) return scrubAddressAnnotationSuffixes(pinned);
   const addrEl = $("#map-center-address");
   const pending = addrEl?.textContent?.trim() || "";
   if (pending && pending !== "주소 확인 중…" && !looksLikeCoordinateAddress(pending)) {
-    return pending;
+    return scrubAddressAnnotationSuffixes(pending);
   }
   try {
     const data = await fetchGeocode({ lat: mapCenter.lat, lon: mapCenter.lon });
     const line = pickRoadFirstAddressLine(data, mapCenter.lat, mapCenter.lon);
     applyMapCenterAddress(line);
-    return line;
+    return scrubAddressAnnotationSuffixes(line);
   } catch {
-    return pending && !looksLikeCoordinateAddress(pending)
-      ? pending
-      : `${mapCenter.lat.toFixed(5)}, ${mapCenter.lon.toFixed(5)}`;
+    const fallback =
+      pending && !looksLikeCoordinateAddress(pending)
+        ? pending
+        : `${mapCenter.lat.toFixed(5)}, ${mapCenter.lon.toFixed(5)}`;
+    return scrubAddressAnnotationSuffixes(fallback);
   }
 }
 
@@ -1386,14 +1395,15 @@ async function refreshPointRoadAddress(pointId, { persist = true } = {}) {
   try {
     const data = await fetchGeocode({ lat: point.lat, lon: point.lon });
     const line = pickRoadFirstAddressLine(data, point.lat, point.lon);
+    const stored = scrubAddressAnnotationSuffixes(line);
     const display = looksLikeCoordinateAddress(line)
       ? point.address?.trim() || line
       : line;
     if (showOnDetail) addrEl.textContent = display;
-    if (persist && !looksLikeCoordinateAddress(line) && line !== point.address) {
+    if (persist && !looksLikeCoordinateAddress(stored) && stored !== point.address) {
       const idx = seaPoints.findIndex((p) => p.id === pointId);
       if (idx >= 0) {
-        seaPoints[idx] = { ...seaPoints[idx], address: line };
+        seaPoints[idx] = { ...seaPoints[idx], address: stored };
         saveState();
         renderPointList();
       }
