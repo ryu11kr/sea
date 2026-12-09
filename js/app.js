@@ -381,6 +381,36 @@ function isPcUa() {
   return !isAndroidUa() && !isIosUa();
 }
 
+/** Safari/PWA에서 tmap:// 직접 이동 시 «유효하지 않은 주소» 알림 방지 */
+function openIosCustomScheme(schemeUrl, fallbackUrl, timeoutMs = 2200) {
+  let opened = false;
+  const markOpened = () => {
+    opened = true;
+  };
+  window.addEventListener("pagehide", markOpened, { once: true });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.visibilityState === "hidden") markOpened();
+    },
+    { once: true }
+  );
+
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.setAttribute("tabindex", "-1");
+  iframe.style.cssText = "position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none";
+  iframe.src = schemeUrl;
+  document.body.appendChild(iframe);
+
+  window.setTimeout(() => {
+    iframe.remove();
+    if (!opened && document.visibilityState === "visible") {
+      window.location.assign(fallbackUrl);
+    }
+  }, timeoutMs);
+}
+
 /** @param {{ lat: number, lon: number, label: string }} target */
 function tmapIosRouteScheme(target) {
   const name = encodeURIComponent(navTargetLabel(target));
@@ -406,16 +436,7 @@ function openTmapNavigation(target) {
     return;
   }
   if (isIosUa()) {
-    let opened = false;
-    const markOpened = () => {
-      opened = true;
-    };
-    window.addEventListener("blur", markOpened, { once: true });
-    window.addEventListener("pagehide", markOpened, { once: true });
-    window.location.assign(tmapIosRouteScheme(target));
-    window.setTimeout(() => {
-      if (!opened) window.location.assign(TMAP_APP_STORE);
-    }, 1800);
+    openIosCustomScheme(tmapIosRouteScheme(target), TMAP_APP_STORE);
     return;
   }
   window.open(TMAP_PLAY_STORE, "_blank", "noopener,noreferrer");
