@@ -307,6 +307,8 @@ async function unregisterAllServiceWorkers() {
 }
 
 async function applyAppUpdate() {
+  markAppUpdateCompletePending();
+
   const banner = document.querySelector("#app-update-banner");
   const pending = banner?.dataset.pendingBuild;
   const pendingSha = banner?.dataset.pendingSha;
@@ -343,9 +345,9 @@ async function applyAppUpdate() {
     }
   }
   if (registration?.waiting) {
-    reloadOnControllerChange = true;
+    reloadOnControllerChange = false;
     registration.waiting.postMessage({ type: "SKIP_WAITING" });
-    window.setTimeout(() => finish(), 800);
+    window.setTimeout(() => finish(), 400);
     return;
   }
   await finish();
@@ -411,11 +413,15 @@ async function syncServiceWorker() {
 
 }
 
+/** 버스첩처럼 화면 초기화가 끝난 뒤 호출 */
+export function showSeaAppUpdateCompleteDialogIfNeeded() {
+  maybeShowAppUpdateCompleteDialog();
+}
+
 function bindAppUpdateUi() {
   document.querySelector("#app-update-apply")?.addEventListener("click", () => {
     applyAppUpdate();
   });
-  maybeShowAppUpdateCompleteDialog();
   bootstrapAppVersionCheck().catch(() => {});
   if (appVersionPollId) clearInterval(appVersionPollId);
   const pollMs = isLocalDevHost() ? 3_000 : 20_000;

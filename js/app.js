@@ -7,7 +7,7 @@ import {
   SEA_STORAGE_KEY,
   SEA_MUTATED_AT_KEY,
 } from "./cloud-sync-data.js";
-import { initSeaPwaUpdate } from "./pwa-update.js";
+import { initSeaPwaUpdate, showSeaAppUpdateCompleteDialogIfNeeded } from "./pwa-update.js";
 import {
   parseSeaRoute,
   seaRouteHash,
@@ -154,6 +154,7 @@ function init() {
   }
   seaRouteSync = true;
   updateInstallButtonVisibility();
+  showSeaAppUpdateCompleteDialogIfNeeded();
 }
 
 function loadState() {
