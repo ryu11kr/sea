@@ -109,11 +109,15 @@ export default async function handler(req, res) {
       return;
     }
 
+    const dayPayloads = await Promise.all(
+      fishingDates.map((ymd) => fetchSlotsForPlace(serviceKey, gubun, place.name, ymd))
+    );
     const days = [];
     /** @type {{ date: string, items: { name: string, todayMaxScore: number | null }[] } | null} */
     let species = null;
-    for (const ymd of fishingDates) {
-      const dayPayload = await fetchSlotsForPlace(serviceKey, gubun, place.name, ymd);
+    for (let i = 0; i < fishingDates.length; i++) {
+      const ymd = fishingDates[i];
+      const dayPayload = dayPayloads[i];
       days.push({
         date: ymd,
         slots: dayPayload.slots,

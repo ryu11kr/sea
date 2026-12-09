@@ -32,6 +32,30 @@ import { createFishingSpeciesPanel } from "./fishing-species.js";
 
 const TIDE_FORECAST_DAYS = 3;
 const WEATHER_FORECAST_DAYS = 7;
+/** 상세 데이터 요청이 포인트 전환·재진입에 섞이지 않도록 */
+let detailLoadGeneration = 0;
+/** @type {{ tideRef: boolean, tide: boolean, weather: boolean, species: boolean, nav: boolean }} */
+let detailPanelReady = {
+  tideRef: false,
+  tide: false,
+  weather: false,
+  species: false,
+  nav: false,
+};
+/** @type {string | null} */
+let detailDataBusyFoldId = null;
+
+const DETAIL_FOLD_BUSY_LABELS = {
+  "detail-fold-tide-ref": "물때 이름표를 불러오는 중…",
+  "detail-fold-tide": "물때·간조·만조를 불러오는 중…",
+  "detail-fold-weather": "날씨를 불러오는 중…",
+  "detail-fold-fishing-species": "대상 어종을 불러오는 중…",
+  "detail-fold-nav": "근처 주차장을 찾는 중…",
+};
+/** @type {Map<string, { at: number, days: unknown[] }>} */
+const tideDaysResponseCache = new Map();
+const TIDE_CLIENT_CACHE_TTL_MS = 25 * 60 * 1000;
+const TIDE_CLIENT_CACHE_MAX = 32;
 
 /**
  * @typedef {{ id: string, name: string, lat: number, lon: number, address: string, updatedAt: string }} SeaPoint
@@ -320,6 +344,7 @@ function bindUi() {
     startMapView();
   });
   bindDetailNavUi();
+  bindDetailDataFoldUi();
 }
 
 /** UI용 주소 꼬리말(핀 근처 도로명 등) — 카카오·티맵 검색·저장 시 제거 */
@@ -498,6 +523,7 @@ async function loadNearbyParkingLots(point) {
   if (!panel || !status || !list) return;
 
   const gen = ++navParkingLoadGen;
+  detailPanelReady.nav = false;
   status.textContent = "근처 주차장을 찾는 중…";
   list.replaceChildren();
 
@@ -517,6 +543,7 @@ async function loadNearbyParkingLots(point) {
       status.textContent =
         data.hint ||
         "500m 안에 검색되는 주차장이 없습니다. 가까운 공터·도로 끝은 포인트 가는길 네비로 확인해 주세요.";
+      markDetailPanelReady("detail-fold-nav");
       return;
     }
 
@@ -581,9 +608,11 @@ async function loadNearbyParkingLots(point) {
         return li;
       })
     );
+    markDetailPanelReady("detail-fold-nav");
   } catch {
     if (gen !== navParkingLoadGen) return;
     status.textContent = "주차장 검색에 실패했습니다. 잠시 후 다시 열어 주세요.";
+    markDetailPanelReady("detail-fold-nav");
   }
 }
 
@@ -718,6 +747,97 @@ function bindDetailNavUi() {
     if (!navFold.open) return;
     const point = getDetailPoint();
     if (point) loadNearbyParkingLots(point);
+  });
+}
+
+function resetDetailPanelReady() {
+  detailPanelReady = {
+    tideRef: false,
+    tide: false,
+    weather: false,
+    species: false,
+    nav: false,
+  };
+}
+
+/** @param {string} foldId */
+function isDetailFoldLoading(foldId) {
+  switch (foldId) {
+    case "detail-fold-tide-ref":
+      return !detailPanelReady.tideRef;
+    case "detail-fold-tide":
+      return !detailPanelReady.tide;
+    case "detail-fold-weather":
+      return !detailPanelReady.weather;
+    case "detail-fold-fishing-species":
+      return !detailPanelReady.species;
+    case "detail-fold-nav":
+      return !detailPanelReady.nav;
+    default:
+      return false;
+  }
+}
+
+/** @param {string} foldId */
+function markDetailPanelReady(foldId) {
+  switch (foldId) {
+    case "detail-fold-tide-ref":
+      detailPanelReady.tideRef = true;
+      break;
+    case "detail-fold-tide":
+      detailPanelReady.tide = true;
+      break;
+    case "detail-fold-weather":
+      detailPanelReady.weather = true;
+      break;
+    case "detail-fold-fishing-species":
+      detailPanelReady.species = true;
+      break;
+    case "detail-fold-nav":
+      detailPanelReady.nav = true;
+      break;
+    default:
+      return;
+  }
+  syncDetailDataBusyOverlay();
+}
+
+function syncDetailDataBusyOverlay() {
+  if (!detailDataBusyFoldId) return;
+  if (!isDetailFoldLoading(detailDataBusyFoldId)) {
+    hideDetailDataBusy();
+  }
+}
+
+/** @param {string} foldId */
+function showDetailDataBusy(foldId) {
+  const overlay = $("#detail-data-busy");
+  const text = $("#detail-data-busy-text");
+  if (!overlay || !text) return;
+  detailDataBusyFoldId = foldId;
+  text.textContent = DETAIL_FOLD_BUSY_LABELS[foldId] || "불러오는 중…";
+  overlay.removeAttribute("hidden");
+}
+
+function hideDetailDataBusy() {
+  detailDataBusyFoldId = null;
+  $("#detail-data-busy")?.setAttribute("hidden", "");
+}
+
+function bindDetailDataFoldUi() {
+  document.querySelectorAll(".detail-data-fold").forEach((fold) => {
+    fold.addEventListener("toggle", () => {
+      const el = /** @type {HTMLDetailsElement} */ (fold);
+      const foldId = el.id;
+      if (!foldId) return;
+      if (!el.open) {
+        if (detailDataBusyFoldId === foldId) hideDetailDataBusy();
+        return;
+      }
+      if (isDetailFoldLoading(foldId)) {
+        showDetailDataBusy(foldId);
+      }
+    });
   });
 }
 
@@ -886,6 +1006,7 @@ function showListView(opts = {}) {
     Boolean($("#view-detail") && !$("#view-detail").hasAttribute("hidden")) ||
     Boolean($("#view-app-share") && !$("#view-app-share").hasAttribute("hidden"));
 
+  hideDetailDataBusy();
   collapseDetailPointManage();
   destroyAllMaps();
   activePointId = null;
@@ -1683,6 +1804,81 @@ function deleteActivePoint() {
   showListView();
 }
 
+function isDetailLoadActive(gen, point) {
+  if (gen !== detailLoadGeneration) return false;
+  const onScreen = getDetailPoint();
+  if (!onScreen || !point) return false;
+  if (point.id && onScreen.id) return point.id === onScreen.id;
+  return (
+    Math.abs(Number(point.lat) - Number(onScreen.lat)) < 1e-5 &&
+    Math.abs(Number(point.lon) - Number(onScreen.lon)) < 1e-5
+  );
+}
+
+function renderImmediateTideRefChart() {
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  const lunar = solarToLunar(noon);
+  renderTideRefChart(lunar?.day ?? 0);
+}
+
+function removeGoldenTimeLoadingHint() {
+  $("#tide-golden-loading")?.remove();
+}
+
+function showGoldenTimeLoadingHint() {
+  const container = $("#tide-forecast-days");
+  if (!container || $("#tide-golden-loading")) return;
+  const p = document.createElement("p");
+  p.id = "tide-golden-loading";
+  p.className = "forecast-loading data-note";
+  p.setAttribute("role", "status");
+  p.textContent = "캐스팅 참고 시간을 맞추는 중…";
+  container.append(p);
+}
+
+function pruneTideClientCache() {
+  if (tideDaysResponseCache.size <= TIDE_CLIENT_CACHE_MAX) return;
+  const entries = [...tideDaysResponseCache.entries()].sort((a, b) => a[1].at - b[1].at);
+  for (const [key] of entries) {
+    if (tideDaysResponseCache.size <= TIDE_CLIENT_CACHE_MAX) break;
+    tideDaysResponseCache.delete(key);
+  }
+}
+
+function clientTideCacheKey(lat, lon, ymds) {
+  const la = Number(lat).toFixed(4);
+  const lo = Number(lon).toFixed(4);
+  return `${la},${lo}:${ymds.join(",")}`;
+}
+
+function readTideDaysClientCache(lat, lon, ymds) {
+  const key = clientTideCacheKey(lat, lon, ymds);
+  const hit = tideDaysResponseCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > TIDE_CLIENT_CACHE_TTL_MS) {
+    tideDaysResponseCache.delete(key);
+    return null;
+  }
+  return hit.days;
+}
+
+/** @param {unknown[]} days */
+function writeTideDaysClientCache(lat, lon, ymds, days) {
+  if (!Array.isArray(days) || !days.length) return;
+  if (!days.every((d) => d && typeof d === "object")) return;
+  const cacheable = days.some((d) => {
+    if (d.configured === false) return true;
+    return Array.isArray(d.items) && d.items.length > 0;
+  });
+  if (!cacheable) return;
+  tideDaysResponseCache.set(clientTideCacheKey(lat, lon, ymds), {
+    at: Date.now(),
+    days,
+  });
+  pruneTideClientCache();
+}
+
 function showDetailLoadingPlaceholders() {
   const tideEl = $("#tide-forecast-days");
   if (tideEl) {
@@ -1690,7 +1886,7 @@ function showDetailLoadingPlaceholders() {
     const p = document.createElement("p");
     p.className = "forecast-loading";
     p.setAttribute("role", "status");
-    p.textContent = "물때 정보를 불러오는 중…";
+    p.textContent = "물때·간조·만조를 불러오는 중…";
     tideEl.append(p);
   }
   const cur = $("#weather-current");
@@ -1723,21 +1919,80 @@ function showDetailLoadingPlaceholders() {
 }
 
 async function loadDetailData(point) {
+  const gen = ++detailLoadGeneration;
+  hideDetailDataBusy();
+  resetDetailPanelReady();
   clearDetailPanels();
   showDetailLoadingPlaceholders();
+  renderImmediateTideRefChart();
+  markDetailPanelReady("detail-fold-tide-ref");
 
   const tideDates = Array.from({ length: TIDE_FORECAST_DAYS }, (_, i) => addDays(new Date(), i));
   const ymds = tideDates.map((d) => formatYmd(d));
-  const [tideResults, weather, fishingBatch] = await Promise.all([
-    fetchTideDays(point.lat, point.lon, ymds),
-    fetchWeather(point.lat, point.lon).catch(() => null),
-    fetchFishingGoldenBatch(point.lat, point.lon, ymds).catch(() => null),
-  ]);
 
-  const goldenPayload = buildGoldenTimePayload(tideResults, tideDates, weather, fishingBatch);
-  renderTideForecast(tideResults, tideDates, point, goldenPayload);
-  renderFishingSpecies(fishingBatch);
-  renderWeather(weather);
+  /** @type {unknown[] | null} */
+  let tideResults = null;
+  /** @type {Awaited<ReturnType<typeof fetchWeather>> | null | undefined} */
+  let weather = undefined;
+  /** @type {Record<string, unknown> | null | undefined} */
+  let fishingBatch = undefined;
+
+  const tryRenderGoldenTime = () => {
+    if (!isDetailLoadActive(gen, point)) return;
+    if (!tideResults) return;
+    if (weather === undefined) return;
+    if (fishingBatch === undefined) return;
+    removeGoldenTimeLoadingHint();
+    const goldenPayload = buildGoldenTimePayload(tideResults, tideDates, weather, fishingBatch);
+    renderTideForecast(tideResults, tideDates, point, goldenPayload);
+  };
+
+  const onTideReady = (results) => {
+    if (!isDetailLoadActive(gen, point)) return;
+    tideResults = results;
+    removeGoldenTimeLoadingHint();
+    renderTideForecast(tideResults, tideDates, point, null);
+    markDetailPanelReady("detail-fold-tide");
+    if (weather === undefined || fishingBatch === undefined) {
+      showGoldenTimeLoadingHint();
+    }
+    tryRenderGoldenTime();
+  };
+
+  void fetchTideDaysWithClientCache(point.lat, point.lon, ymds)
+    .then((results) => onTideReady(results))
+    .catch(() => {
+      if (!isDetailLoadActive(gen, point)) return;
+      onTideReady([]);
+    });
+
+  void fetchWeather(point.lat, point.lon)
+    .catch(() => null)
+    .then((data) => {
+      if (!isDetailLoadActive(gen, point)) return;
+      weather = data;
+      renderWeather(weather);
+      markDetailPanelReady("detail-fold-weather");
+      tryRenderGoldenTime();
+    });
+
+  void fetchFishingGoldenBatch(point.lat, point.lon, ymds)
+    .catch(() => null)
+    .then((data) => {
+      if (!isDetailLoadActive(gen, point)) return;
+      fishingBatch = data;
+      renderFishingSpecies(fishingBatch);
+      markDetailPanelReady("detail-fold-fishing-species");
+      tryRenderGoldenTime();
+    });
+}
+
+async function fetchTideDaysWithClientCache(lat, lon, ymds) {
+  const cached = readTideDaysClientCache(lat, lon, ymds);
+  if (cached) return cached;
+  const days = await fetchTideDays(lat, lon, ymds);
+  writeTideDaysClientCache(lat, lon, ymds, days);
+  return days;
 }
 
 /**
@@ -1850,6 +2105,7 @@ function renderTideForecast(tideResults, dates, point, goldenPayload) {
 
   const todayLunar = solarToLunar(dates[0]);
   renderTideRefChart(todayLunar?.day ?? 0);
+  removeGoldenTimeLoadingHint();
   const nodes = [];
   const goldenDays = goldenPayload?.days || [];
 

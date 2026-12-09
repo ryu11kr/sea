@@ -5,6 +5,38 @@ const DATA_GO_SURVEY =
 const DATA_GO_HL =
   "https://apis.data.go.kr/1192136/tideFcstHghLw/GetTideFcstHghLwApiService";
 
+/** @type {Map<string, { at: number, payload: Awaited<ReturnType<typeof loadTideDayPayload>> }>} */
+const tideDayPayloadCache = new Map();
+const TIDE_SERVER_CACHE_TTL_MS = 20 * 60 * 1000;
+const TIDE_SERVER_CACHE_MAX = 96;
+
+function pruneTideServerCache() {
+  if (tideDayPayloadCache.size <= TIDE_SERVER_CACHE_MAX) return;
+  const entries = [...tideDayPayloadCache.entries()].sort((a, b) => a[1].at - b[1].at);
+  for (const [key] of entries) {
+    if (tideDayPayloadCache.size <= TIDE_SERVER_CACHE_MAX) break;
+    tideDayPayloadCache.delete(key);
+  }
+}
+
+function tideDayCacheKey(stationCode, date) {
+  return `${stationCode}:${date}`;
+}
+
+async function loadTideDayPayloadCached(serviceKey, station, distanceKm, date) {
+  const key = tideDayCacheKey(station.code, date);
+  const hit = tideDayPayloadCache.get(key);
+  if (hit && Date.now() - hit.at < TIDE_SERVER_CACHE_TTL_MS) {
+    return hit.payload;
+  }
+  const payload = await loadTideDayPayload(serviceKey, station, distanceKm, date);
+  if ((payload.items?.length || payload.source) && !payload.error) {
+    tideDayPayloadCache.set(key, { at: Date.now(), payload });
+    pruneTideServerCache();
+  }
+  return payload;
+}
+
 /**
  * @param {string} serviceKey
  * @param {{ code: string, name: string }} station
@@ -113,7 +145,7 @@ export default async function handler(req, res) {
     }
     try {
       const days = await Promise.all(
-        dateList.map((d) => loadTideDayPayload(serviceKey, station, distanceKm, d))
+        dateList.map((d) => loadTideDayPayloadCached(serviceKey, station, distanceKm, d))
       );
       res.status(200).json({ configured: true, station, distanceKm, days });
     } catch (err) {
@@ -144,7 +176,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const payload = await loadTideDayPayload(serviceKey, station, distanceKm, date);
+    const payload = await loadTideDayPayloadCached(serviceKey, station, distanceKm, date);
     res.status(200).json(payload);
   } catch (err) {
     res.status(502).json({
