@@ -95,10 +95,19 @@ async function fetchAppVersionMeta() {
   const apiMeta = await fetchJsonMeta("/api/app-version");
 
   if (fileMeta && apiMeta) {
-    if (Number(fileMeta.build) !== Number(apiMeta.build)) {
-      return { ...apiMeta, ...fileMeta, build: fileMeta.build };
+    const fileBuild = Number(fileMeta.build);
+    const apiBuild = Number(apiMeta.build);
+    const merged = { ...fileMeta, ...apiMeta };
+    if (fileBuild !== apiBuild) {
+      // SW·브라우저가 version.json만 오래된 경우가 있어 더 높은 빌드를 신뢰
+      const preferApi = Number.isFinite(apiBuild) && apiBuild > fileBuild;
+      merged.build = Math.max(fileBuild, apiBuild);
+      if (preferApi) {
+        merged.updatedAt = apiMeta.updatedAt ?? fileMeta.updatedAt;
+        merged.commitSha = apiMeta.commitSha ?? fileMeta.commitSha;
+      }
     }
-    return { ...fileMeta, ...apiMeta };
+    return merged;
   }
   return fileMeta || apiMeta;
 }
@@ -165,14 +174,19 @@ async function hydratePageDeployVersionFromNetwork() {
 function pageBundleIsStale(serverMeta) {
   if (!serverMeta?.build) return false;
   const embedded = getLoadedPageDeployVersion();
-  if (!embedded) return false;
+  if (!embedded?.build) return false;
+  const serverBuild = Number(serverMeta.build);
+  const embeddedBuild = Number(embedded.build);
+  if (Number.isFinite(serverBuild) && Number.isFinite(embeddedBuild) && serverBuild > embeddedBuild) {
+    return true;
+  }
   if (serverMeta.commitSha && embedded.commitSha) {
     return serverMeta.commitSha !== embedded.commitSha;
   }
   if (serverMeta.updatedAt && embedded.updatedAt) {
     return serverMeta.updatedAt !== embedded.updatedAt;
   }
-  return Number(serverMeta.build) !== Number(embedded.build);
+  return serverBuild !== embeddedBuild;
 }
 
 function isLocalDevHost() {
@@ -204,6 +218,7 @@ function pageBundleIsCurrent(serverMeta) {
 
 function shouldPromptAppUpdate(serverMeta) {
   if (!serverMeta?.build) return false;
+  const serverBuild = Number(serverMeta.build);
   const seen = readSeenAppVersion();
 
   // 로컬 serve는 HTML 저장 시 version.json·deploy-version을 함께 올려 pageBundle 비교만으로는 배너가 안 뜸 (버스첩과 동일하게 seen 기준)
@@ -213,23 +228,25 @@ function shouldPromptAppUpdate(serverMeta) {
   }
 
   const controllerBuild = getControllerBuild();
-  if (controllerBuild && Number(serverMeta.build) > controllerBuild) return true;
+  if (controllerBuild > 0 && serverBuild > controllerBuild) return true;
 
-  if (pageBundleIsCurrent(serverMeta)) return false;
   if (pageBundleIsStale(serverMeta)) return true;
-  if (!seen) return false;
-  return serverVersionIsNewer(serverMeta, seen);
+
+  if (pageBundleIsCurrent(serverMeta)) {
+    return Boolean(seen && serverVersionIsNewer(serverMeta, seen));
+  }
+
+  return Boolean(seen && serverVersionIsNewer(serverMeta, seen));
 }
 
 function showAppUpdateBanner(meta) {
   const banner = document.querySelector("#app-update-banner");
-  if (banner && !banner.hidden) return;
-  if (banner) {
-    banner.hidden = false;
-    banner.removeAttribute("hidden");
-    if (meta?.build != null) banner.dataset.pendingBuild = String(meta.build);
-    if (meta?.commitSha) banner.dataset.pendingSha = meta.commitSha;
-  }
+  if (!banner) return;
+  if (document.body.classList.contains("sea-link-share-page")) return;
+  if (meta?.build != null) banner.dataset.pendingBuild = String(meta.build);
+  if (meta?.commitSha) banner.dataset.pendingSha = meta.commitSha;
+  banner.hidden = false;
+  banner.removeAttribute("hidden");
   syncServiceWorker().catch(() => {});
 }
 
@@ -360,18 +377,12 @@ function getControllerBuild() {
   return build ? Number(build) : 0;
 }
 
-async function fetchVersionInfo() {
-  const response = await fetch(`./version.json?check=${Date.now()}`, { cache: "no-store" });
-  if (!response.ok) return null;
-  return response.json();
-}
-
 function watchUpdates(reg) {
   if (watchedRegistrations.has(reg)) return;
   watchedRegistrations.add(reg);
 
   if (reg.waiting && navigator.serviceWorker.controller) {
-    fetchVersionInfo().then((info) => {
+    fetchAppVersionMeta().then((info) => {
       if (info && shouldPromptAppUpdate(info)) showAppUpdateBanner(info);
     });
   }
@@ -388,7 +399,7 @@ function watchUpdates(reg) {
 }
 
 async function syncServiceWorker() {
-  const versionInfo = await fetchVersionInfo();
+  const versionInfo = await fetchAppVersionMeta();
   const serverBuild = versionInfo?.build ?? 0;
   const controllerBuild = getControllerBuild();
 
@@ -396,6 +407,7 @@ async function syncServiceWorker() {
     showAppUpdateBanner(versionInfo);
   }
 
+  if (!("serviceWorker" in navigator)) return;
   if (!versionInfo?.build) return;
 
   const swUrl = `./sw.js?build=${serverBuild}`;
@@ -410,7 +422,6 @@ async function syncServiceWorker() {
 
   await registration?.update();
   if (registration) await navigator.serviceWorker.ready;
-
 }
 
 /** 버스첩처럼 화면 초기화가 끝난 뒤 호출 */
@@ -438,11 +449,12 @@ function bindAppUpdateUi() {
 }
 
 export async function initSeaPwaUpdate() {
-  if (!("serviceWorker" in navigator)) return;
   await loadPwaConfig();
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (reloadOnControllerChange) location.reload();
-  });
   bindAppUpdateUi();
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloadOnControllerChange) location.reload();
+    });
+  }
   await syncServiceWorker();
 }
