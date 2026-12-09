@@ -5,6 +5,7 @@ import {
   ensurePointIds,
   generatePointId,
   SEA_STORAGE_KEY,
+  SEA_MUTATED_AT_KEY,
 } from "./cloud-sync-data.js";
 import { initSeaPwaUpdate } from "./pwa-update.js";
 import {
@@ -62,8 +63,7 @@ let mapCenter = { lat: 37.5665, lon: 126.978 };
 /** @type {{ lat: number, lon: number } | null} */
 let mapSavedCenter = null;
 let addressDebounce = null;
-/** 검색으로 고른 주소 — 지도 moveend 역지오코딩이 덮어쓰지 않게 */
-/** @type {{ lat: number, lon: number, text: string } | null} */
+/** @type {{ lat: number, lon: number, text: string } | null} 검색 고정 주소(역지오코딩 덮어쓰기 방지) */
 let mapPinnedCenterAddress = null;
 const MAP_PIN_ADDR_EPS = 0.00012;
 const MAP_TILE_MAX_ZOOM = 19;
@@ -158,7 +158,7 @@ function init() {
 
 function loadState() {
   try {
-    const raw = localStorage.getItem("sea-points-v1");
+    const raw = localStorage.getItem(SEA_STORAGE_KEY);
     const parsed = parsePersistedSeaState(raw);
     seaPoints = ensurePointIds(parsed.points);
     if (raw) {
@@ -265,9 +265,9 @@ function exposeSeaAppApi() {
     seaPoints = [];
     activePointId = null;
     editPointId = null;
-    localStorage.removeItem("sea-points-v1");
+    localStorage.removeItem(SEA_STORAGE_KEY);
     try {
-      localStorage.removeItem("sea-points-mutated-at");
+      localStorage.removeItem(SEA_MUTATED_AT_KEY);
     } catch {
       /* ignore */
     }

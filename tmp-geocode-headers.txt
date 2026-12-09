@@ -1,1 +1,0 @@
-{"provider":"kakao","address":"37.42829, 126.62327","roadAddress":null,"landAddress":null}

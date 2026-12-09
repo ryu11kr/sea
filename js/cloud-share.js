@@ -37,10 +37,6 @@ function isSeaShareModalOpen() {
   return Boolean(share?.open || hint?.open);
 }
 
-function isSeaFormDialogOpen() {
-  return false;
-}
-
 function syncSeaShareModalScrollLock() {
   if (isSeaShareModalOpen()) {
     if (!document.body.classList.contains("sea-modal-scroll-lock")) {
@@ -50,7 +46,6 @@ function syncSeaShareModalScrollLock() {
     }
     return;
   }
-  if (isSeaFormDialogOpen()) return;
   if (document.body.classList.contains("sea-modal-scroll-lock")) {
     document.body.classList.remove("sea-modal-scroll-lock");
     document.body.style.top = "";

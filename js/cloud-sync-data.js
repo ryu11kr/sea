@@ -98,15 +98,6 @@ export function writeSeaPersistedState(points, stateUpdatedAt) {
   );
 }
 
-/** @deprecated 로그인 중 목록 시각은 saveState에서 stateUpdatedAt으로 관리 */
-export function touchLocalPointsMutatedAt() {
-  try {
-    localStorage.setItem(SEA_MUTATED_AT_KEY, new Date().toISOString());
-  } catch {
-    /* ignore */
-  }
-}
-
 function mergePointRecord(local, remote) {
   const tLocal = new Date(local?.updatedAt || 0).getTime();
   const tRemote = new Date(remote?.updatedAt || 0).getTime();

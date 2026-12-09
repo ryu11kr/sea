@@ -1,9 +1,4 @@
-/**
- * 해시(#) 라우팅 — PWA 단독 창에서도 뒤로가기·공유 링크 지원
- * #/  목록 · #/point/{id}  저장 포인트 · #/spot?lat&lon&n  공유 링크 · #/map · #/app-share
- */
-
-/**
+/** 해시 라우팅: #/ 목록 · #/point/{id} · #/spot?… · #/map · #/app-share
  * @typedef {{ view: 'list' }}
  * @typedef {{ view: 'point', id: string }}
  * @typedef {{ view: 'spot', params: URLSearchParams }}

@@ -182,10 +182,7 @@ function appendLunarDaysCell(parent, days, highlightLunarDay) {
   parent.append(td);
 }
 
-/**
- * @param {number} highlightLunarDay 오늘 음력 일 (기준표 하이라이트)
- */
-/** 상세 화면 `#tide-ref-chart-host`에 넣을 음력 물때 이름표 본문 */
+/** @param {number} highlightLunarDay 오늘 음력 일 — `#tide-ref-chart-host` 물때 이름표 */
 export function buildTideRefChart(highlightLunarDay) {
   const wrap = document.createElement("div");
   wrap.className = "tide-ref-wrap";
