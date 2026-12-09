@@ -371,7 +371,11 @@ async function initGoogleAuthUi(client, cfg) {
     try {
       const { error } = await client.auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: authRedirectUrl() },
+        options: {
+          redirectTo: authRedirectUrl(),
+          /** iOS 등에서 이전 계정으로 바로 들어가는 것 방지 — 계정 선택 화면 */
+          queryParams: { prompt: "select_account" },
+        },
       });
       if (error) throw error;
     } catch (err) {
