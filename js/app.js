@@ -381,13 +381,18 @@ function isPcUa() {
   return !isAndroidUa() && !isIosUa();
 }
 
-/** Safari/PWA에서 tmap:// 직접 이동 시 «유효하지 않은 주소» 알림 방지 */
-function openIosCustomScheme(schemeUrl, fallbackUrl, timeoutMs = 2200) {
+/**
+ * iOS: 버튼 탭(사용자 제스처) 안에서 스킴을 직접 열어야 티맵이 실행됩니다.
+ * hidden iframe은 설치된 앱도 띄우지 못해 항상 스토어로만 가는 경우가 많습니다.
+ * 미설치 시에는 잠깐 «유효하지 않은 주소» 알림이 뜰 수 있고, 이후 스토어로 이동합니다.
+ */
+function openIosCustomScheme(schemeUrl, fallbackUrl, timeoutMs = 2500) {
   let opened = false;
   const markOpened = () => {
     opened = true;
   };
   window.addEventListener("pagehide", markOpened, { once: true });
+  window.addEventListener("blur", markOpened, { once: true });
   document.addEventListener(
     "visibilitychange",
     () => {
@@ -396,16 +401,14 @@ function openIosCustomScheme(schemeUrl, fallbackUrl, timeoutMs = 2200) {
     { once: true }
   );
 
-  const iframe = document.createElement("iframe");
-  iframe.setAttribute("aria-hidden", "true");
-  iframe.setAttribute("tabindex", "-1");
-  iframe.style.cssText = "position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none";
-  iframe.src = schemeUrl;
-  document.body.appendChild(iframe);
+  window.location.assign(schemeUrl);
 
   window.setTimeout(() => {
-    iframe.remove();
-    if (!opened && document.visibilityState === "visible") {
+    if (
+      !opened &&
+      document.visibilityState === "visible" &&
+      document.hasFocus()
+    ) {
       window.location.assign(fallbackUrl);
     }
   }, timeoutMs);
