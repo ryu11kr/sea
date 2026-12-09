@@ -15,6 +15,7 @@ const APP_SHELL = [
   "./js/lunar-kr.js",
   "./js/sea-routes.js",
   "./js/pwa-update.js",
+  "./js/sea-pwa-install.js",
   "./js/cloud-sync.js",
   "./js/cloud-share.js",
   "./js/cloud-sync-data.js",
