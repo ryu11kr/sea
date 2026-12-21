@@ -1,4 +1,4 @@
-﻿# 사용법: serve.cmd 더블클릭 (권장)
+# 사용법: serve.cmd 더블클릭 (권장)
 # 포트: uxpwa/dev-ports.json (폴더별)
 
 param([int] $Port = 0)
@@ -12,10 +12,16 @@ $types = @{
   ".html"        = "text/html; charset=utf-8"
   ".css"         = "text/css; charset=utf-8"
   ".js"          = "text/javascript; charset=utf-8"
+  ".mjs"         = "text/javascript; charset=utf-8"
   ".webmanifest" = "application/manifest+json; charset=utf-8"
   ".json"        = "application/json; charset=utf-8"
   ".png"         = "image/png"
+  ".jpg"         = "image/jpeg"
+  ".jpeg"        = "image/jpeg"
+  ".webp"        = "image/webp"
   ".svg"         = "image/svg+xml"
+  ".ico"         = "image/x-icon"
+  ".woff2"       = "font/woff2"
 }
 
 Sync-ShellVersion -Root $root | Out-Null
@@ -60,7 +66,6 @@ try {
 
       . (Join-Path $PSScriptRoot "shell-version.ps1")
       $bumped = Sync-ShellVersion -Root $root
-      [void](Sync-DeployVersionFromVersionJson -Root $root)
       if ($bumped) {
         Write-Output "[PWA] shell 변경 → 빌드 $bumped"
       }

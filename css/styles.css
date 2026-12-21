@@ -1343,7 +1343,180 @@ body.sea-pc #detail-nav-tmap {
   margin-top: 1.15rem;
   padding-top: 0.25rem;
   display: grid;
+  gap: 0.55rem;
+}
+
+.sea-guide-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.9rem 1.05rem;
+  border-radius: 1rem;
+  border: 2px solid var(--brand);
+  background: var(--bg-raised);
+  color: var(--brand-deep);
+  font-size: 1.15rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(14, 116, 144, 0.1);
+  text-align: left;
+  text-decoration: none;
+}
+
+.sea-guide-btn:hover {
+  background: var(--brand-tint);
+}
+
+.sea-guide-btn-sub {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--brand-dark);
+  white-space: nowrap;
+}
+
+.sea-guide-panel {
+  margin-top: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.sea-seo-card {
+  background: var(--bg-raised);
+  border: 1.5px solid var(--line);
+  border-radius: 1.1rem;
+  padding: 1.05rem 1rem;
+  box-shadow: 0 8px 24px rgba(14, 116, 144, 0.08);
+}
+
+.sea-seo-badge {
+  display: inline-block;
+  background: var(--brand-tint);
+  color: var(--brand-deep);
+  border: 1px solid var(--brand-tint-border);
+  border-radius: 999px;
+  padding: 0.22rem 0.7rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  margin-bottom: 0.55rem;
+}
+
+.sea-seo-title {
+  margin: 0 0 0.45rem;
+  font-size: 1.24rem;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.sea-seo-title-sm {
+  font-size: 1.14rem;
+  margin-bottom: 0.7rem;
+}
+
+.sea-seo-lead {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.sea-seo-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sea-seo-item {
+  background: var(--brand-tint);
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  padding: 0.8rem 0.85rem;
+}
+
+.sea-seo-item h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: var(--brand-deep);
+  display: flex;
+  align-items: center;
   gap: 0.45rem;
+}
+
+.sea-seo-dot {
+  width: 0.58rem;
+  height: 0.58rem;
+  border-radius: 50%;
+  background: var(--brand);
+  flex: 0 0 auto;
+}
+
+.sea-seo-item p {
+  margin: 0;
+  font-size: 0.96rem;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.sea-faq-list {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem 0 0;
+  border-top: 1px dashed var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.sea-faq-item strong {
+  display: block;
+  font-size: 0.98rem;
+  color: var(--brand-deep);
+  margin-bottom: 0.15rem;
+}
+
+.sea-faq-item p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.sea-seo-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sea-seo-tags li {
+  background: var(--brand-tint);
+  border: 1px solid var(--brand-tint-border);
+  color: var(--brand-deep);
+  border-radius: 999px;
+  padding: 0.22rem 0.6rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.sea-guide-page-link-wrap {
+  margin-top: 0.8rem;
+  text-align: right;
+}
+
+.sea-guide-page-link {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--brand-dark);
+  text-decoration: underline;
 }
 
 .view-app-share {
@@ -1530,34 +1703,63 @@ body.sea-pc #detail-nav-tmap {
   }
 }
 
+/* 업데이트 상단 띠배너 — PC에서도 전체 폭, 상단바/본문과 겹치지 않도록 문서 흐름(in-flow) 배치 */
 .app-update-banner {
-  position: fixed;
-  inset: auto 0 0 0;
-  z-index: 2200;
-  transform: translateZ(0);
-  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
-  text-align: center;
+  position: relative;
+  width: 100%;
+  z-index: 900;
   background: var(--brand-dark);
-  color: #fff;
-  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.2);
+  color: #ffffff;
+  border-bottom: 2px solid var(--brand-deep);
+  padding: max(0.55rem, env(safe-area-inset-top, 0px)) 1rem 0.55rem;
+}
+
+.app-update-banner-inner {
+  max-width: 44rem;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  text-align: center;
 }
 
 .app-update-banner-text {
   margin: 0;
-  font-size: clamp(1.35rem, 5vw, 1.5rem);
-  font-weight: 800;
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
-.app-update-banner-sub {
-  margin: 0.35rem 0 0.85rem;
-  font-size: 1.12rem;
-  font-weight: 600;
-  line-height: 1.5;
+.app-update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
 }
 
-.app-update-banner .big-btn {
-  max-width: 20rem;
-  margin: 0 auto;
+.app-update-btn-apply,
+.app-update-btn-dismiss {
+  border-radius: 0.55rem;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  min-height: 2.15rem;
+}
+
+.app-update-btn-apply {
+  border: 1px solid #ffffff;
+  background: #ffffff;
+  color: var(--brand-deep);
+}
+
+.app-update-btn-dismiss {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: transparent;
+  color: #ffffff;
 }
 
 .add-time-dialog {

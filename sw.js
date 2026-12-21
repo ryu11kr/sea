@@ -6,6 +6,7 @@ const CACHE_NAME = `${CACHE_PREFIX}-${build}`;
 const APP_SHELL = [
   "./",
   "./index.html",
+  "./guide.html",
   "./offline.html",
   "./css/styles.css",
   "./js/app.js",
@@ -28,6 +29,7 @@ const APP_SHELL = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
+  "./icons/og-banner-1200x630.png",
   "./icons/nav-walk-person.jpg",
   "./privacy.html",
   "./terms.html",
@@ -61,7 +63,7 @@ self.addEventListener("fetch", (event) => {
 
   const path = url.pathname.replace(/\/$/, "");
   if (
-    /\/(?:js\/[^/]+\.js|deploy-version\.js|css\/styles\.css|version\.json|index\.html|cloud-sync\.runtime\.json|cloud-sync\.config\.json)$/.test(
+    /\/(?:js\/[^/]+\.js|deploy-version\.js|css\/styles\.css|version\.json|index\.html|guide\.html|cloud-sync\.runtime\.json|cloud-sync\.config\.json)$/.test(
       path
     )
   ) {
