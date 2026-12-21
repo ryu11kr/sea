@@ -168,6 +168,80 @@
       <div class="home-install-block">
         <a href="./" class="big-btn primary" style="text-decoration: none">물때첩 앱 바로 시작하기</a>
       </div>
+
+      <div class="sea-guide-reset-wrap">
+        <button type="button" id="guide-reset-data-btn" class="sea-guide-reset-link">
+          저장된 데이터 초기화
+        </button>
+        <p id="guide-reset-status" class="sea-guide-reset-status" hidden aria-live="polite"></p>
+      </div>
     </main>
+
+    <dialog
+      id="guide-reset-confirm-dialog"
+      class="add-time-dialog"
+      aria-labelledby="guide-reset-confirm-title"
+    >
+      <h2 id="guide-reset-confirm-title" class="dialog-title">저장된 데이터 초기화</h2>
+      <p class="dialog-help">
+        이 기기에 저장된 모든 낚시 포인트가 삭제됩니다.<br />
+        (구글 로그인 계정의 클라우드 백업은 유지됩니다.)
+      </p>
+      <div class="guide-reset-actions">
+        <button type="button" id="guide-reset-confirm-yes" class="big-btn ghost danger-text">초기화</button>
+        <button type="button" id="guide-reset-confirm-no" class="big-btn ghost">취소</button>
+      </div>
+    </dialog>
+
+    <script>
+      (() => {
+        const btn = document.getElementById("guide-reset-data-btn");
+        const statusEl = document.getElementById("guide-reset-status");
+        const dialog = document.getElementById("guide-reset-confirm-dialog");
+        const yesBtn = document.getElementById("guide-reset-confirm-yes");
+        const noBtn = document.getElementById("guide-reset-confirm-no");
+        if (!btn || !dialog || !yesBtn || !noBtn) return;
+
+        const lockScroll = (locked) => {
+          const val = locked ? "hidden" : "";
+          document.documentElement.style.overflow = val;
+          document.body.style.overflow = val;
+        };
+
+        const closeDialog = () => {
+          if (dialog.open) dialog.close();
+          lockScroll(false);
+        };
+
+        btn.addEventListener("click", () => {
+          if (typeof dialog.showModal === "function" && !dialog.open) {
+            lockScroll(true);
+            dialog.showModal();
+            noBtn.focus();
+          }
+        });
+
+        noBtn.addEventListener("click", closeDialog);
+        dialog.addEventListener("cancel", (e) => {
+          e.preventDefault();
+          closeDialog();
+        });
+        dialog.addEventListener("close", () => lockScroll(false));
+
+        yesBtn.addEventListener("click", () => {
+          try {
+            localStorage.removeItem("sea-points-v1");
+            localStorage.removeItem("sea-points-mutated-at");
+          } catch {
+            /* ignore */
+          }
+          closeDialog();
+          if (statusEl) {
+            statusEl.textContent = "이 기기에 저장된 포인트 데이터를 초기화했습니다.";
+            statusEl.hidden = false;
+          }
+        });
+      })();
+    </script>
   </body>
 </html>

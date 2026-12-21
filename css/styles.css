@@ -1519,6 +1519,42 @@ body.sea-pc #detail-nav-tmap {
   text-decoration: underline;
 }
 
+.sea-guide-reset-wrap {
+  margin-top: 1.35rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--line);
+  text-align: center;
+}
+
+.sea-guide-reset-link {
+  background: transparent;
+  border: none;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.sea-guide-reset-link:hover {
+  color: var(--danger);
+}
+
+.sea-guide-reset-status {
+  margin: 0.45rem 0 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--brand-deep);
+}
+
+.guide-reset-actions {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.9rem;
+}
+
 .view-app-share {
   margin-top: 0.85rem;
   padding: 1.15rem 1rem 1.25rem;
