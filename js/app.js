@@ -334,6 +334,7 @@ function bindUi() {
     }
   });
   $("#btn-back-list")?.addEventListener("click", goToPointList);
+  $("#btn-back-detail-top")?.addEventListener("click", goToPointList);
   $("#btn-share-point")?.addEventListener("click", () => {
     shareActivePointLink().catch(() => {});
   });
@@ -543,9 +544,12 @@ async function loadNearbyParkingLots(point) {
       status.textContent =
         data.hint ||
         "500m 안에 검색되는 주차장이 없습니다. 가까운 공터·도로 끝은 포인트 가는길 네비로 확인해 주세요.";
+      setDetailSummaryBadge("nav-badge", "500m 주차장 없음");
       markDetailPanelReady("detail-fold-nav");
       return;
     }
+
+    setDetailSummaryBadge("nav-badge", `500m 주차장 ${results.length}곳`);
 
     status.textContent = "차는 주차장 네비로, 도보는 «도보 경로 지도에 보기»로 확인하세요.";
     list.replaceChildren(
@@ -970,6 +974,7 @@ function syncDetailActionButtons(point) {
   $("#btn-delete-point")?.toggleAttribute("hidden", ephemeral);
   $("#btn-edit-point")?.toggleAttribute("hidden", ephemeral);
   $("#btn-back-list")?.toggleAttribute("hidden", ephemeral);
+  $("#btn-back-detail-top")?.toggleAttribute("hidden", ephemeral);
   const shareBtn = $("#btn-share-point");
   if (shareBtn) shareBtn.hidden = !point || ephemeral;
   const manage = $("#detail-point-manage");
@@ -2001,6 +2006,14 @@ async function fetchTideDaysWithClientCache(lat, lon, ymds) {
 function renderFishingSpecies(fishingBatch) {
   const host = $("#fishing-species-host");
   if (!host) return;
+  const items = fishingBatch?.species?.items || [];
+  if (items.length === 1 && items[0]?.name) {
+    setDetailSummaryBadge("fishing-species-badge", items[0].name);
+  } else if (items.length > 1 && items[0]?.name) {
+    setDetailSummaryBadge("fishing-species-badge", `${items[0].name} 외 ${items.length - 1}종`);
+  } else {
+    setDetailSummaryBadge("fishing-species-badge", "");
+  }
   host.replaceChildren(
     createFishingSpeciesPanel({
       configured: Boolean(fishingBatch?.configured),
@@ -2012,7 +2025,25 @@ function renderFishingSpecies(fishingBatch) {
   );
 }
 
+function setDetailSummaryBadge(id, text) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const clean = String(text || "").trim();
+  if (!clean) {
+    el.textContent = "";
+    el.setAttribute("hidden", "");
+  } else {
+    el.textContent = clean;
+    el.removeAttribute("hidden");
+  }
+}
+
 function clearDetailPanels() {
+  setDetailSummaryBadge("tide-ref-badge", "");
+  setDetailSummaryBadge("tide-badge", "");
+  setDetailSummaryBadge("weather-badge", "");
+  setDetailSummaryBadge("fishing-species-badge", "");
+  setDetailSummaryBadge("nav-badge", "");
   $("#tide-ref-chart-host")?.replaceChildren();
   $("#tide-forecast-days")?.replaceChildren();
   $("#fishing-species-host")?.replaceChildren();
@@ -2096,6 +2127,12 @@ function makeTideSlotLi(row) {
 function renderTideRefChart(highlightLunarDay) {
   const host = $("#tide-ref-chart-host");
   if (!host) return;
+  if (highlightLunarDay > 0) {
+    const mj = muljjeFromLunarDay(highlightLunarDay);
+    if (mj?.kor && mj.kor !== "—") {
+      setDetailSummaryBadge("tide-ref-badge", mj.num != null ? `${mj.num}물 · ${mj.kor}` : mj.kor);
+    }
+  }
   host.replaceChildren(buildTideRefChart(highlightLunarDay));
 }
 
@@ -2105,6 +2142,7 @@ function renderTideForecast(tideResults, dates, point, goldenPayload) {
 
   const todayLunar = solarToLunar(dates[0]);
   renderTideRefChart(todayLunar?.day ?? 0);
+  setDetailSummaryBadge("tide-badge", "오늘 · 내일 · 모레");
   removeGoldenTimeLoadingHint();
   const nodes = [];
   const goldenDays = goldenPayload?.days || [];
@@ -2259,8 +2297,14 @@ function renderWeather(data) {
   const hourly = $("#weather-hourly");
   const weekEl = $("#weather-forecast-days");
   if (!data || !cur || !hourly) {
+    setDetailSummaryBadge("weather-badge", "");
     cur && (cur.textContent = "날씨 정보를 불러오지 못했습니다.");
     return;
+  }
+
+  if (data.current?.temp != null) {
+    const waveText = data.marine?.wave != null ? ` · 파고 ${data.marine.wave}m` : "";
+    setDetailSummaryBadge("weather-badge", `${data.current.temp}°C${waveText}`);
   }
 
   const today = data.daily?.[0];

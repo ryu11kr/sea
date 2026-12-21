@@ -167,7 +167,22 @@
     </dialog>
 
     <div class="wrap sea-wrap">
-      <h1 class="app-name" id="app-title">물때첩 - 내 낚시포인트 물때와 날씨</h1>
+      <header id="sea-home-header" class="sea-header-card">
+        <div class="sea-header-icon" aria-hidden="true">
+          <img
+            src="./icons/icon-192.png"
+            width="44"
+            height="44"
+            alt=""
+            decoding="async"
+            class="sea-header-app-icon"
+          />
+        </div>
+        <div class="sea-header-copy">
+          <h1 class="app-name" id="app-title">물때첩</h1>
+          <p class="sea-header-sub">내 낚시포인트 물때와 날씨</p>
+        </div>
+      </header>
       <p class="app-guide" id="app-lede">
         자주 가는 바다 낚시 포인트를 등록하면
         <br />
@@ -177,15 +192,17 @@
 
       <!-- 목록 -->
       <section id="view-list" class="view-list">
-        <div id="point-empty" class="point-empty-card">
-          <p class="point-empty-title">등록된 포인트가 없습니다</p>
-        </div>
-        <ul id="point-list" class="point-list" hidden></ul>
+        <div class="point-list-stage">
+          <div id="point-empty" class="point-empty-card">
+            <p class="point-empty-title">등록된 포인트가 없습니다</p>
+          </div>
+          <ul id="point-list" class="point-list" hidden></ul>
 
-        <div class="big-actions list-actions">
-          <button type="button" id="btn-new-point" class="big-btn primary">
-            새 포인트 등록
-          </button>
+          <div class="big-actions list-actions">
+            <button type="button" id="btn-new-point" class="big-btn primary">
+              + 새 포인트 등록
+            </button>
+          </div>
         </div>
 
         <p id="sea-status" class="sea-status" aria-live="polite" role="status"></p>
@@ -272,10 +289,12 @@
             <span>앱 사용안내</span>
             <span class="sea-guide-btn-sub">자세히 보기 →</span>
           </a>
-          <button id="install-btn" type="button" class="big-btn install-btn" hidden>
-            앱 설치하기
-          </button>
-          <button id="app-share-btn" type="button" class="big-btn secondary">앱 공유하기</button>
+          <div class="sea-utility-row">
+            <button id="install-btn" type="button" class="big-btn install-btn" hidden>
+              앱 설치하기
+            </button>
+            <button id="app-share-btn" type="button" class="big-btn secondary">앱 공유하기</button>
+          </div>
         </div>
       </section>
 
@@ -406,26 +425,40 @@
 
       <!-- 상세: 물때·날씨 -->
       <section id="view-detail" class="view-detail" hidden aria-labelledby="detail-point-name">
-        <h2 id="detail-point-name" class="detail-point-name"></h2>
-        <p id="detail-address" class="detail-meta"></p>
-        <div class="detail-map-head">
-          <p class="detail-map-label">저장된 포인트 위치</p>
-          <button type="button" id="btn-detail-map-recenter" class="map-recenter-btn map-recenter-btn--inline">
-            지도 다시 맞추기
-          </button>
+        <header class="sea-detail-hero">
+          <div class="sea-detail-top">
+            <div class="sea-detail-title-col">
+              <h2 id="detail-point-name" class="detail-point-name"></h2>
+              <p id="detail-address" class="detail-meta"></p>
+            </div>
+            <button type="button" id="btn-back-detail-top" class="sea-back-chip">← 목록</button>
+          </div>
+        </header>
+        <div class="sea-detail-map-card">
+          <div class="detail-map-head">
+            <p class="detail-map-label">저장된 포인트 위치</p>
+            <button type="button" id="btn-detail-map-recenter" class="map-recenter-btn map-recenter-btn--inline">
+              지도 다시 맞추기
+            </button>
+          </div>
+          <div
+            id="detail-map-container"
+            class="map-container detail-map"
+            aria-label="포인트 위치 지도"
+          ></div>
         </div>
-        <div
-          id="detail-map-container"
-          class="map-container detail-map"
-          aria-label="포인트 위치 지도"
-        ></div>
 
         <details
           id="detail-fold-tide-ref"
           class="detail-fold detail-data-fold tide-ref-chart"
           aria-labelledby="tide-ref-heading"
         >
-          <summary id="tide-ref-heading" class="detail-fold-summary">물때 이름표 (음력 참고)</summary>
+          <summary id="tide-ref-heading" class="detail-fold-summary">
+            <span class="sea-acc-title-wrap">
+              <span class="sea-acc-title">물때 이름표 (음력 참고)</span>
+              <span id="tide-ref-badge" class="sea-acc-pill" hidden></span>
+            </span>
+          </summary>
           <div class="detail-fold-body">
             <div id="tide-ref-chart-host" class="tide-ref-chart-host"></div>
           </div>
@@ -436,7 +469,12 @@
           class="detail-fold detail-data-fold"
           aria-labelledby="tide-heading"
         >
-          <summary id="tide-heading" class="detail-fold-summary">물때 (3일)</summary>
+          <summary id="tide-heading" class="detail-fold-summary">
+            <span class="sea-acc-title-wrap">
+              <span class="sea-acc-title">물때 (3일)</span>
+              <span id="tide-badge" class="sea-acc-pill" hidden></span>
+            </span>
+          </summary>
           <div class="detail-fold-body">
             <div id="tide-forecast-days" class="forecast-days"></div>
           </div>
@@ -447,7 +485,12 @@
           class="detail-fold detail-data-fold"
           aria-labelledby="weather-heading"
         >
-          <summary id="weather-heading" class="detail-fold-summary">날씨 (7일)</summary>
+          <summary id="weather-heading" class="detail-fold-summary">
+            <span class="sea-acc-title-wrap">
+              <span class="sea-acc-title">날씨 (7일)</span>
+              <span id="weather-badge" class="sea-acc-pill" hidden></span>
+            </span>
+          </summary>
           <div class="detail-fold-body">
             <div id="weather-current" class="weather-current"></div>
             <ul id="weather-hourly" class="weather-hourly"></ul>
@@ -460,7 +503,12 @@
           class="detail-fold detail-data-fold"
           aria-labelledby="fishing-species-heading"
         >
-          <summary id="fishing-species-heading" class="detail-fold-summary">대상 어종 (참고)</summary>
+          <summary id="fishing-species-heading" class="detail-fold-summary">
+            <span class="sea-acc-title-wrap">
+              <span class="sea-acc-title">대상 어종 (참고)</span>
+              <span id="fishing-species-badge" class="sea-acc-pill" hidden></span>
+            </span>
+          </summary>
           <div class="detail-fold-body">
             <div id="fishing-species-host"></div>
           </div>
@@ -471,7 +519,12 @@
           class="detail-fold detail-data-fold detail-nav-card"
           aria-labelledby="nav-heading"
         >
-          <summary id="nav-heading" class="detail-fold-summary">가는 길 (차·주차)</summary>
+          <summary id="nav-heading" class="detail-fold-summary">
+            <span class="sea-acc-title-wrap">
+              <span class="sea-acc-title">가는 길 (차·주차)</span>
+              <span id="nav-badge" class="sea-acc-pill" hidden></span>
+            </span>
+          </summary>
           <div class="detail-fold-body">
             <p class="detail-nav-note">
               네비는 <strong>주차·도로</strong>까지만 안내합니다. 갯바위·방파제 등은

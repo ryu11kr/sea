@@ -1,4 +1,4 @@
-# 사용법: serve.cmd 더블클릭 (권장)
+﻿# 사용법: serve.cmd 더블클릭 (권장)
 # 포트: uxpwa/dev-ports.json (폴더별)
 
 param([int] $Port = 0)
