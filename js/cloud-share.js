@@ -15,7 +15,9 @@ let popupCurrentRequest = null;
 let sharePopupBound = false;
 let shareHintBound = false;
 
-const SHARE_POLL_MS = 3_000;
+const SHARE_POLL_MS = 5 * 60 * 1000;
+const SHARE_MIN_GAP_MS = 60 * 1000;
+let lastShareFocusTickAt = 0;
 /** @type {number | null} */
 let sharePollTimer = null;
 /** @type {import("@supabase/supabase-js").SupabaseClient | null} */
@@ -98,6 +100,8 @@ function bindSharePollGlobals() {
   if (sharePollGlobalsBound) return;
   sharePollGlobalsBound = true;
   const runTick = () => {
+    if (Date.now() - lastShareFocusTickAt < SHARE_MIN_GAP_MS) return;
+    lastShareFocusTickAt = Date.now();
     if (sharePollTick) void sharePollTick();
   };
   window.addEventListener("focus", runTick);

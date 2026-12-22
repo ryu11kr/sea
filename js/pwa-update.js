@@ -3,7 +3,9 @@
 const UPDATE_TARGET_BUILD_KEY = "sea-update-target-build";
 const DISMISSED_BUILD_KEY = "sea-update-dismissed-build";
 const LOCAL_POLL_INTERVAL_MS = 3_000;
-const PROD_POLL_INTERVAL_MS = 30_000;
+const PROD_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const MIN_CHECK_GAP_MS = 60 * 1000;
+let lastCheckAt = 0;
 
 function isLocalDevHost() {
   const { hostname, protocol } = window.location;
@@ -227,20 +229,16 @@ function bindAppUpdateUi() {
     hideBanner();
   });
 
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      checkForUpdates().catch(() => {});
-    }
-  });
-  window.addEventListener("focus", () => {
+  const gatedCheck = () => {
+    if (document.visibilityState !== "visible") return;
+    if (!isLocalDevHost() && Date.now() - lastCheckAt < MIN_CHECK_GAP_MS) return;
+    lastCheckAt = Date.now();
     checkForUpdates().catch(() => {});
-  });
-  window.addEventListener("pageshow", () => {
-    checkForUpdates().catch(() => {});
-  });
-  window.addEventListener("online", () => {
-    checkForUpdates().catch(() => {});
-  });
+  };
+  document.addEventListener("visibilitychange", gatedCheck);
+  window.addEventListener("focus", gatedCheck);
+  window.addEventListener("pageshow", gatedCheck);
+  window.addEventListener("online", gatedCheck);
 
   const pollMs = isLocalDevHost() ? LOCAL_POLL_INTERVAL_MS : PROD_POLL_INTERVAL_MS;
   if (pollTimerId) clearInterval(pollTimerId);

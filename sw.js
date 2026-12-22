@@ -63,7 +63,7 @@ self.addEventListener("fetch", (event) => {
 
   const path = url.pathname.replace(/\/$/, "");
   if (
-    /\/(?:js\/[^/]+\.js|deploy-version\.js|css\/styles\.css|version\.json|index\.html|guide\.html|cloud-sync\.runtime\.json|cloud-sync\.config\.json)$/.test(
+    /\/(?:js\/[^/]+\.js|deploy-version\.js|css\/styles\.css|version\.json|index\.html|guide\.html)$/.test(
       path
     )
   ) {
@@ -71,7 +71,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  event.respondWith(staleWhileRevalidate(request));
+  event.respondWith(cacheFirst(request));
 });
 
 self.addEventListener("message", (event) => {
@@ -105,6 +105,25 @@ async function networkFirst(request) {
       if (offline) return offline;
     }
     throw new Error("offline");
+  }
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  try {
+    const res = await fetch(request);
+    if (res?.ok) {
+      try {
+        await cache.put(request, res.clone());
+      } catch {
+        /* ignore */
+      }
+    }
+    return res;
+  } catch {
+    return new Response("offline", { status: 503 });
   }
 }
 
