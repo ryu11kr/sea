@@ -48,7 +48,7 @@ window.seaAppIsCloudSignedIn = () => cloudSessionSignedIn;
 async function loadCloudSyncConfig() {
   const cfg = { ...DEFAULT_CLOUD_SYNC_CONFIG };
   try {
-    const response = await fetch("./cloud-sync.config.json", { cache: "no-store" });
+    const response = await fetch("./cloud-sync.config.json");
     if (!response.ok) return cfg;
     const data = await response.json();
     if (typeof data === "object" && data) {
@@ -70,7 +70,7 @@ async function loadCloudSyncConfig() {
 
 async function loadCloudSyncRuntime() {
   try {
-    const response = await fetch(`./cloud-sync.runtime.json?t=${Date.now()}`, { cache: "no-store" });
+    const response = await fetch("./cloud-sync.runtime.json");
     if (!response.ok) return null;
     const data = await response.json();
     const configured = Boolean(data.configured && data.supabaseUrl && data.supabaseAnonKey);
