@@ -2336,6 +2336,46 @@ body.sea-app {
   grid-column: 1 / -1;
 }
 
+.sea-update-check-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.sea-update-check-btn {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.9rem;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.sea-update-check-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand-deep);
+}
+
+.sea-update-check-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.sea-update-check-status {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--brand-deep);
+  text-align: center;
+}
+
 /* =========================================================
    상세 화면 리뉴얼
    ========================================================= */

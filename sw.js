@@ -126,25 +126,3 @@ async function cacheFirst(request) {
     return new Response("offline", { status: 503 });
   }
 }
-
-async function staleWhileRevalidate(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
-  const networkPromise = fetch(request)
-    .then(async (res) => {
-      if (res?.ok) {
-        try {
-          await cache.put(request, res.clone());
-        } catch {
-          /* ignore */
-        }
-      }
-      return res;
-    })
-  if (cached) {
-    networkPromise.catch(() => {});
-    return cached;
-  }
-  const network = await networkPromise.catch(() => null);
-  return network || new Response("offline", { status: 503 });
-}

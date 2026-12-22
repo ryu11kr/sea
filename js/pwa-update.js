@@ -2,14 +2,65 @@
 
 const UPDATE_TARGET_BUILD_KEY = "sea-update-target-build";
 const DISMISSED_BUILD_KEY = "sea-update-dismissed-build";
+const LAST_UPDATE_CHECK_KEY = "sea_last_update_check_at";
+const LAST_KNOWN_BUILD_KEY = "sea_last_known_build";
 const LOCAL_POLL_INTERVAL_MS = 3_000;
-const PROD_POLL_INTERVAL_MS = 5 * 60 * 1000;
-const MIN_CHECK_GAP_MS = 60 * 1000;
-let lastCheckAt = 0;
+const PROD_CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 function isLocalDevHost() {
   const { hostname, protocol } = window.location;
   return protocol.startsWith("http") && (hostname === "localhost" || hostname === "127.0.0.1");
+}
+
+function readLastCheckAt() {
+  try {
+    const num = Number(localStorage.getItem(LAST_UPDATE_CHECK_KEY));
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLastCheckAt(ts = Date.now()) {
+  try {
+    localStorage.setItem(LAST_UPDATE_CHECK_KEY, String(ts));
+  } catch {
+    /* ignore */
+  }
+}
+
+function shouldRunAutoCheck() {
+  if (isLocalDevHost()) return true;
+  return Date.now() - readLastCheckAt() >= PROD_CHECK_COOLDOWN_MS;
+}
+
+function readLastKnownBuild() {
+  try {
+    const num = Number(localStorage.getItem(LAST_KNOWN_BUILD_KEY));
+    return Number.isFinite(num) && num > 0 ? num : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastKnownBuild(build) {
+  if (!Number.isFinite(build) || build <= 0) return;
+  try {
+    localStorage.setItem(LAST_KNOWN_BUILD_KEY, String(build));
+  } catch {
+    /* ignore */
+  }
+}
+
+function getControllerBuild() {
+  const script = navigator.serviceWorker?.controller?.scriptURL;
+  if (!script) return null;
+  try {
+    const num = Number(new URL(script, location.href).searchParams.get("build"));
+    return Number.isFinite(num) && num > 0 ? num : null;
+  } catch {
+    return null;
+  }
 }
 
 let loadedBuild = null;
@@ -20,6 +71,26 @@ let reloadScheduled = false;
 let pollTimerId = null;
 let completeDialogBound = false;
 let uiBound = false;
+let manualCheckInFlight = false;
+
+function updateCheckButtonLabel() {
+  const btn = document.querySelector("#app-update-check-btn");
+  if (!btn) return;
+  const build = loadedBuild ?? getControllerBuild() ?? readLastKnownBuild();
+  btn.textContent = build ? `현재 빌드 ${build} · 최신 버전 확인` : "최신 버전 확인";
+}
+
+function setCheckStatus(message) {
+  const statusEl = document.querySelector("#app-update-check-status");
+  if (!statusEl) return;
+  if (!message) {
+    statusEl.textContent = "";
+    statusEl.hidden = true;
+    return;
+  }
+  statusEl.textContent = message;
+  statusEl.hidden = false;
+}
 
 async function fetchBuildVersion() {
   try {
@@ -120,14 +191,22 @@ function maybeShowCompleteDialog() {
   }
 }
 
-async function checkForUpdates() {
+async function checkForUpdates(options = {}) {
+  const manual = options.manual === true;
+  if (!manual && !shouldRunAutoCheck()) return null;
+  if (!isLocalDevHost()) writeLastCheckAt();
+
   const nextBuild = await fetchBuildVersion();
-  if (nextBuild === null) return;
+  if (nextBuild === null) return null;
+
+  writeLastKnownBuild(nextBuild);
 
   if (loadedBuild === null) {
     loadedBuild = nextBuild;
+    latestKnownBuild = nextBuild;
+    updateCheckButtonLabel();
     maybeShowCompleteDialog();
-    return;
+    return { status: "current", build: nextBuild };
   }
 
   if (latestKnownBuild === null || nextBuild > latestKnownBuild) {
@@ -135,12 +214,43 @@ async function checkForUpdates() {
   }
 
   if (nextBuild > loadedBuild) {
-    if (getDismissedBuild() < nextBuild) {
+    if (manual || getDismissedBuild() < nextBuild) {
       showBanner(nextBuild);
     }
     if (swRegistration) {
       swRegistration.update().catch(() => {});
     }
+    return { status: "update", build: nextBuild };
+  }
+
+  updateCheckButtonLabel();
+  return { status: "current", build: nextBuild };
+}
+
+async function manualCheckForUpdates() {
+  if (manualCheckInFlight) return;
+  manualCheckInFlight = true;
+  const btn = document.querySelector("#app-update-check-btn");
+  if (btn) btn.disabled = true;
+  setCheckStatus("최신 버전을 확인하는 중...");
+
+  try {
+    writeLastCheckAt();
+    const result = await checkForUpdates({ manual: true });
+    if (!result) {
+      setCheckStatus("버전 확인에 실패했습니다. 네트워크를 확인해 주세요.");
+      return;
+    }
+    if (result.status === "update") {
+      setCheckStatus(`새 버전(빌드 ${result.build})이 준비되었습니다. 위 배너에서 업데이트를 눌러 주세요.`);
+      return;
+    }
+    setCheckStatus(`현재 최신 버전(빌드 ${result.build})을 사용 중입니다.`);
+  } catch {
+    setCheckStatus("버전 확인에 실패했습니다. 네트워크를 확인해 주세요.");
+  } finally {
+    manualCheckInFlight = false;
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -193,22 +303,33 @@ async function applyAppUpdate() {
   triggerReload();
 }
 
-async function registerServiceWorker() {
+async function registerServiceWorker(options = {}) {
+  const skipUpdate = options.skipUpdate === true;
   if (!("serviceWorker" in navigator)) return;
   if (window.location.protocol === "file:") return;
 
   try {
-    const swUrl = loadedBuild !== null ? `./sw.js?build=${loadedBuild}` : "./sw.js";
-    swRegistration = await navigator.serviceWorker.register(swUrl, {
-      scope: "./",
-      updateViaCache: "none",
-    });
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (userRequestedReload) {
         triggerReload();
       }
     });
-    await swRegistration.update().catch(() => {});
+    if (skipUpdate) {
+      const existing = await navigator.serviceWorker.getRegistration("./");
+      if (existing) {
+        swRegistration = existing;
+        return;
+      }
+    }
+    const buildForUrl = loadedBuild ?? getControllerBuild() ?? readLastKnownBuild();
+    const swUrl = buildForUrl !== null ? `./sw.js?build=${buildForUrl}` : "./sw.js";
+    swRegistration = await navigator.serviceWorker.register(swUrl, {
+      scope: "./",
+      updateViaCache: "none",
+    });
+    if (!skipUpdate) {
+      await swRegistration.update().catch(() => {});
+    }
   } catch {
     /* ignore */
   }
@@ -229,24 +350,37 @@ function bindAppUpdateUi() {
     hideBanner();
   });
 
-  const gatedCheck = () => {
+  document.querySelector("#app-update-check-btn")?.addEventListener("click", () => {
+    manualCheckForUpdates();
+  });
+
+  updateCheckButtonLabel();
+
+  if (pollTimerId) {
+    clearInterval(pollTimerId);
+    pollTimerId = null;
+  }
+
+  if (isLocalDevHost()) {
+    const localCheck = () => {
+      if (document.visibilityState !== "visible") return;
+      checkForUpdates().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", localCheck);
+    window.addEventListener("focus", localCheck);
+    window.addEventListener("pageshow", localCheck);
+    window.addEventListener("online", localCheck);
+    pollTimerId = window.setInterval(localCheck, LOCAL_POLL_INTERVAL_MS);
+    return;
+  }
+
+  const prodCheck = () => {
     if (document.visibilityState !== "visible") return;
-    if (!isLocalDevHost() && Date.now() - lastCheckAt < MIN_CHECK_GAP_MS) return;
-    lastCheckAt = Date.now();
+    if (!shouldRunAutoCheck()) return;
     checkForUpdates().catch(() => {});
   };
-  document.addEventListener("visibilitychange", gatedCheck);
-  window.addEventListener("focus", gatedCheck);
-  window.addEventListener("pageshow", gatedCheck);
-  window.addEventListener("online", gatedCheck);
-
-  const pollMs = isLocalDevHost() ? LOCAL_POLL_INTERVAL_MS : PROD_POLL_INTERVAL_MS;
-  if (pollTimerId) clearInterval(pollTimerId);
-  pollTimerId = window.setInterval(() => {
-    if (document.visibilityState === "visible") {
-      checkForUpdates().catch(() => {});
-    }
-  }, pollMs);
+  document.addEventListener("visibilitychange", prodCheck);
+  window.addEventListener("online", prodCheck);
 }
 
 /** 화면 초기화가 끝난 뒤 업데이트 완료 모달 표시 */
@@ -256,6 +390,13 @@ export function showSeaAppUpdateCompleteDialogIfNeeded() {
 
 export async function initSeaPwaUpdate() {
   bindAppUpdateUi();
-  await checkForUpdates();
-  await registerServiceWorker();
+  if (shouldRunAutoCheck()) {
+    await checkForUpdates();
+    await registerServiceWorker();
+    return;
+  }
+  loadedBuild = getControllerBuild() ?? readLastKnownBuild();
+  updateCheckButtonLabel();
+  maybeShowCompleteDialog();
+  await registerServiceWorker({ skipUpdate: true });
 }
