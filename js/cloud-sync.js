@@ -436,28 +436,36 @@ async function initGoogleAuthUi(client, cfg) {
     }
   }
 
+  let lastPageshowCheck = 0;
   window.addEventListener("pageshow", () => {
+    const now = Date.now();
+    if (now - lastPageshowCheck < 60_000) return;
+    lastPageshowCheck = now;
     refreshSessionFromStorage().catch(() => {});
   });
 
-  let lastForegroundSync = 0;
+  let lastForegroundCheck = 0;
+  let lastForegroundFullPull = 0;
   let lastForegroundShareCheck = 0;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    refreshSessionFromStorage().catch(() => {});
     const now = Date.now();
+    if (now - lastForegroundCheck < 60_000) return;
+    lastForegroundCheck = now;
+
+    refreshSessionFromStorage().catch(() => {});
     client.auth.getSession().then(({ data: sessionData }) => {
       const userId = sessionData.session?.user?.id;
       if (!userId) return;
       if (cfg.enabled) {
-        if (now - lastForegroundSync >= 2500) {
-          lastForegroundSync = now;
+        if (now - lastForegroundFullPull >= 5 * 60_000) {
+          lastForegroundFullPull = now;
           runFullCloudSync(client, userId).catch((err) => console.error(err));
         } else {
           scheduleCloudPush(client, userId, 500);
         }
       }
-      if (now - lastForegroundShareCheck < 800) return;
+      if (now - lastForegroundShareCheck < 60_000) return;
       lastForegroundShareCheck = now;
       const incoming = document.querySelector("#sea-share-incoming");
       if (!incoming) return;
