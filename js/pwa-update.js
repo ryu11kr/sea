@@ -4,6 +4,36 @@ const UPDATE_TARGET_BUILD_KEY = "sea-update-target-build";
 const DISMISSED_BUILD_KEY = "sea-update-dismissed-build";
 const LAST_UPDATE_CHECK_KEY = "sea_last_update_check_at";
 const LAST_KNOWN_BUILD_KEY = "sea_last_known_build";
+const CORE_ENTRY_ASSETS = [
+  "./",
+  "./index.html",
+  "./css/styles.css",
+  "./js/app.js",
+  "./js/pwa-update.js",
+  "./js/tide-forecast.js",
+  "./js/weather-nav.js",
+];
+
+function stripUpdQueryFromUrl() {
+  try {
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has("_upd")) return false;
+    u.searchParams.delete("_upd");
+    const clean = u.pathname + (u.searchParams.toString() ? `?${u.searchParams.toString()}` : "") + u.hash;
+    window.history.replaceState(null, "", clean);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasPendingUpdateTarget() {
+  try {
+    return Boolean(sessionStorage.getItem(UPDATE_TARGET_BUILD_KEY));
+  } catch {
+    return false;
+  }
+}
 const LOCAL_POLL_INTERVAL_MS = 3_000;
 const PROD_CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
@@ -156,7 +186,8 @@ function maybeShowCompleteDialog() {
   if (!targetRaw) return;
 
   const targetBuild = Number(targetRaw);
-  if (!Number.isFinite(targetBuild) || loadedBuild < targetBuild) return;
+  const migratedFromShaBuild = targetBuild > 1_000_000 && loadedBuild < 1_000_000;
+  if (!Number.isFinite(targetBuild) || (!migratedFromShaBuild && loadedBuild < targetBuild)) return;
 
   try {
     sessionStorage.removeItem(UPDATE_TARGET_BUILD_KEY);
@@ -264,10 +295,34 @@ async function purgeCaches() {
   }
 }
 
-function triggerReload() {
+async function unregisterAllServiceWorkers() {
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(regs.map((reg) => reg.unregister().catch(() => false)));
+  } catch {
+    /* ignore */
+  }
+}
+
+async function revalidateCoreAssets() {
+  await Promise.all(
+    CORE_ENTRY_ASSETS.map((url) =>
+      fetch(url, { cache: "reload" }).catch(() => null)
+    )
+  );
+}
+
+function triggerCacheBustingReplace() {
   if (reloadScheduled) return;
   reloadScheduled = true;
-  window.location.reload();
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set("_upd", String(Date.now()));
+    window.location.replace(u.toString());
+  } catch {
+    window.location.reload();
+  }
 }
 
 async function applyAppUpdate() {
@@ -283,24 +338,9 @@ async function applyAppUpdate() {
 
   hideBanner();
   await purgeCaches();
-
-  if (swRegistration) {
-    try {
-      await swRegistration.update();
-    } catch {
-      /* ignore */
-    }
-  }
-
-  if (swRegistration?.waiting) {
-    swRegistration.waiting.postMessage({ type: "SKIP_WAITING" });
-    window.setTimeout(() => {
-      triggerReload();
-    }, 1000);
-    return;
-  }
-
-  triggerReload();
+  await unregisterAllServiceWorkers();
+  await revalidateCoreAssets();
+  triggerCacheBustingReplace();
 }
 
 async function registerServiceWorker(options = {}) {
@@ -309,11 +349,6 @@ async function registerServiceWorker(options = {}) {
   if (window.location.protocol === "file:") return;
 
   try {
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (userRequestedReload) {
-        triggerReload();
-      }
-    });
     if (skipUpdate) {
       const existing = await navigator.serviceWorker.getRegistration("./");
       if (existing) {
@@ -389,12 +424,29 @@ export function showSeaAppUpdateCompleteDialogIfNeeded() {
 }
 
 export async function initSeaPwaUpdate() {
+  const fromUpdateReload = stripUpdQueryFromUrl();
+  const pendingTarget = hasPendingUpdateTarget();
   bindAppUpdateUi();
-  if (shouldRunAutoCheck()) {
-    await checkForUpdates();
-    await registerServiceWorker();
-    return;
+
+  if (fromUpdateReload || pendingTarget || shouldRunAutoCheck()) {
+    const freshBuild = await fetchBuildVersion();
+    if (freshBuild !== null) {
+      loadedBuild = freshBuild;
+      latestKnownBuild = freshBuild;
+      writeLastKnownBuild(freshBuild);
+      if (!isLocalDevHost()) writeLastCheckAt();
+      const ctrlBuild = getControllerBuild();
+      if (ctrlBuild !== null && ctrlBuild !== freshBuild) {
+        await purgeCaches();
+        await unregisterAllServiceWorkers();
+      }
+      updateCheckButtonLabel();
+      maybeShowCompleteDialog();
+      await registerServiceWorker();
+      return;
+    }
   }
+
   loadedBuild = getControllerBuild() ?? readLastKnownBuild();
   updateCheckButtonLabel();
   maybeShowCompleteDialog();

@@ -89,7 +89,7 @@ self.addEventListener("message", (event) => {
 
 async function networkFirst(request) {
   try {
-    const res = await fetch(request);
+    const res = await fetch(request, { cache: "no-store" });
     if (res.ok) {
       const cache = await caches.open(CACHE_NAME);
       try {
