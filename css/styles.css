@@ -1741,11 +1741,12 @@ body.sea-pc #detail-nav-tmap {
   }
 }
 
-/* 업데이트 상단 띠배너 — PC에서도 전체 폭, 상단바/본문과 겹치지 않도록 문서 흐름(in-flow) 배치 */
+/* 업데이트 상단 띠배너 — PC에서도 전체 폭, 상단바/본문과 겹치지 않는 문서 흐름(in-flow) + 스크롤 시 상단 고정 */
 .app-update-banner {
-  position: relative;
+  position: sticky;
+  top: 0;
   width: 100%;
-  z-index: 900;
+  z-index: 1500;
   background: var(--brand-dark);
   color: #ffffff;
   border-bottom: 2px solid var(--brand-deep);
