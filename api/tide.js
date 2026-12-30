@@ -5,6 +5,9 @@ const DATA_GO_SURVEY =
 const DATA_GO_HL =
   "https://apis.data.go.kr/1192136/tideFcstHghLw/GetTideFcstHghLwApiService";
 
+/** @type {string | null} */
+let preferredWorkingKey = null;
+
 /** @type {Map<string, { at: number, payload: Awaited<ReturnType<typeof loadTideDayPayload>> }>} */
 const tideDayPayloadCache = new Map();
 const TIDE_SERVER_CACHE_TTL_MS = 20 * 60 * 1000;
@@ -198,7 +201,7 @@ function buildDataGoUrls(endpoint, serviceKey, params) {
   const keys = serviceKeyVariants(serviceKey);
   const q = new URLSearchParams(params);
   const tail = q.toString();
-  return keys.map((key) => `${endpoint}?serviceKey=${key}&${tail}`);
+  return keys.map((key) => ({ key, url: `${endpoint}?serviceKey=${key}&${tail}` }));
 }
 
 /** @returns {string[]} */
@@ -208,6 +211,7 @@ function serviceKeyVariants(raw) {
   const add = (v) => {
     if (v && !out.includes(v)) out.push(v);
   };
+  if (preferredWorkingKey) add(preferredWorkingKey);
   add(k);
   add(encodeURIComponent(k));
   if (k.includes("%")) {
@@ -220,15 +224,27 @@ function serviceKeyVariants(raw) {
   return out;
 }
 
-async function fetchText(url) {
-  const upstream = await fetch(url, {
-    headers: {
-      Accept: "application/json, text/xml, */*",
-      "User-Agent": "sea.uxpwa.com/1.0 (tide proxy)"
+async function fetchText(url, timeoutMs = 10000) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const upstream = await fetch(url, {
+      headers: {
+        Accept: "application/json, text/xml, */*",
+        "User-Agent": "sea.uxpwa.com/1.0 (tide proxy)"
+      },
+      signal: ac.signal
+    });
+    const text = await upstream.text();
+    return { text, status: upstream.status };
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      return { text: "", status: 504 };
     }
-  });
-  const text = await upstream.text();
-  return { text, status: upstream.status };
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function normalizeDataGoRoot(raw) {
@@ -316,7 +332,7 @@ async function fetchDataGoSurvey(serviceKey, obsCode, date) {
       min
     };
 
-    for (const url of buildDataGoUrls(DATA_GO_SURVEY, serviceKey, params)) {
+    for (const { key, url } of buildDataGoUrls(DATA_GO_SURVEY, serviceKey, params)) {
       const { text, status } = await fetchText(url);
       httpStatus = status;
       const data = parseDataGoPayload(text);
@@ -330,6 +346,7 @@ async function fetchDataGoSurvey(serviceKey, obsCode, date) {
       resultCode = dataGoCode(data);
       apiMessage = dataGoMessage(data) || apiMessage;
       if (!dataGoOk(data)) continue;
+      preferredWorkingKey = key;
 
       const rows = dataGoRows(data);
       lastRows = rows;
@@ -366,7 +383,7 @@ async function fetchDataGoHighLow(serviceKey, obsCode, date) {
   let rowCount = 0;
   let sampleKeys = [];
 
-  for (const url of buildDataGoUrls(DATA_GO_HL, serviceKey, params)) {
+  for (const { key, url } of buildDataGoUrls(DATA_GO_HL, serviceKey, params)) {
     const { text, status } = await fetchText(url);
     const data = parseDataGoPayload(text);
     if (!data) {
@@ -380,6 +397,7 @@ async function fetchDataGoHighLow(serviceKey, obsCode, date) {
     resultCode = dataGoCode(data);
     apiMessage = dataGoMessage(data) || apiMessage;
     if (!dataGoOk(data)) continue;
+    preferredWorkingKey = key;
 
     const rows = dataGoRows(data);
     rowCount = rows.length;

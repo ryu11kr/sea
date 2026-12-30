@@ -56,6 +56,9 @@ const DETAIL_FOLD_BUSY_LABELS = {
 const tideDaysResponseCache = new Map();
 const TIDE_CLIENT_CACHE_TTL_MS = 25 * 60 * 1000;
 const TIDE_CLIENT_CACHE_MAX = 32;
+const TIDE_DAY_PERSISTENT_CACHE_KEY = "sea_tide_day_cache_v1";
+const TIDE_DAY_PERSISTENT_TTL_MS = 24 * 60 * 60 * 1000;
+const TIDE_DAY_PERSISTENT_MAX = 60;
 
 /**
  * @typedef {{ id: string, name: string, lat: number, lon: number, address: string, updatedAt: string }} SeaPoint
@@ -1857,6 +1860,89 @@ function clientTideCacheKey(lat, lon, ymds) {
   return `${la},${lo}:${ymds.join(",")}`;
 }
 
+function persistentTideDayKey(lat, lon, ymd) {
+  const la = Number(lat).toFixed(4);
+  const lo = Number(lon).toFixed(4);
+  return `${la},${lo}:${ymd}`;
+}
+
+/** @returns {Record<string, { at: number, day: Record<string, unknown> }>} */
+function loadTidePersistentStore() {
+  try {
+    const raw = localStorage.getItem(TIDE_DAY_PERSISTENT_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** @param {Record<string, { at: number, day: Record<string, unknown> }>} store */
+function saveTidePersistentStore(store) {
+  try {
+    const todayYmd = formatYmd(new Date());
+    const now = Date.now();
+    const validEntries = Object.entries(store).filter(([key, entry]) => {
+      if (!entry || typeof entry !== "object") return false;
+      if (!Number.isFinite(entry.at) || now - entry.at > TIDE_DAY_PERSISTENT_TTL_MS) return false;
+      const ymd = key.split(":")[1] || "";
+      if (ymd && ymd < todayYmd) return false;
+      return true;
+    });
+    if (validEntries.length > TIDE_DAY_PERSISTENT_MAX) {
+      validEntries.sort((a, b) => a[1].at - b[1].at);
+      validEntries.splice(0, validEntries.length - TIDE_DAY_PERSISTENT_MAX);
+    }
+    localStorage.setItem(TIDE_DAY_PERSISTENT_CACHE_KEY, JSON.stringify(Object.fromEntries(validEntries)));
+  } catch {
+    /* ignore storage quota / private mode */
+  }
+}
+
+function readTideDaysPersistentCache(lat, lon, ymds) {
+  const store = loadTidePersistentStore();
+  const todayYmd = formatYmd(new Date());
+  const now = Date.now();
+  /** @type {Map<string, Record<string, unknown>>} */
+  const hits = new Map();
+  let dirty = false;
+
+  for (const ymd of ymds) {
+    const key = persistentTideDayKey(lat, lon, ymd);
+    const entry = store[key];
+    if (!entry || typeof entry !== "object") continue;
+    if (!Number.isFinite(entry.at) || now - entry.at > TIDE_DAY_PERSISTENT_TTL_MS || ymd < todayYmd) {
+      delete store[key];
+      dirty = true;
+      continue;
+    }
+    const day = entry.day;
+    if (day && typeof day === "object" && Array.isArray(day.items) && day.items.length > 0) {
+      hits.set(ymd, day);
+    }
+  }
+  if (dirty) saveTidePersistentStore(store);
+  return hits;
+}
+
+/** @param {unknown[]} days */
+function writeTideDaysPersistentCache(lat, lon, ymds, days) {
+  if (!Array.isArray(days) || !days.length) return;
+  const store = loadTidePersistentStore();
+  const now = Date.now();
+  let wrote = false;
+  ymds.forEach((ymd, i) => {
+    const day = days[i];
+    if (!day || typeof day !== "object") return;
+    if (day.configured === false || day.error) return;
+    if (!Array.isArray(day.items) || day.items.length === 0) return;
+    store[persistentTideDayKey(lat, lon, ymd)] = { at: now, day };
+    wrote = true;
+  });
+  if (wrote) saveTidePersistentStore(store);
+}
+
 function readTideDaysClientCache(lat, lon, ymds) {
   const key = clientTideCacheKey(lat, lon, ymds);
   const hit = tideDaysResponseCache.get(key);
@@ -1995,9 +2081,28 @@ async function loadDetailData(point) {
 async function fetchTideDaysWithClientCache(lat, lon, ymds) {
   const cached = readTideDaysClientCache(lat, lon, ymds);
   if (cached) return cached;
-  const days = await fetchTideDays(lat, lon, ymds);
-  writeTideDaysClientCache(lat, lon, ymds, days);
-  return days;
+
+  const persistentHits = readTideDaysPersistentCache(lat, lon, ymds);
+  const missingYmds = ymds.filter((ymd) => !persistentHits.has(ymd));
+
+  if (missingYmds.length === 0) {
+    const resolved = ymds.map((ymd) => persistentHits.get(ymd) ?? null);
+    writeTideDaysClientCache(lat, lon, ymds, resolved);
+    return resolved;
+  }
+
+  const fetchedMissing = await fetchTideDays(lat, lon, missingYmds);
+  writeTideDaysPersistentCache(lat, lon, missingYmds, fetchedMissing);
+
+  const fetchedByYmd = new Map();
+  missingYmds.forEach((ymd, idx) => {
+    const item = fetchedMissing[idx] ?? null;
+    if (item) fetchedByYmd.set(ymd, item);
+  });
+
+  const merged = ymds.map((ymd) => persistentHits.get(ymd) ?? fetchedByYmd.get(ymd) ?? null);
+  writeTideDaysClientCache(lat, lon, ymds, merged);
+  return merged;
 }
 
 /**
