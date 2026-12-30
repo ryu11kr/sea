@@ -102,6 +102,7 @@ let mapPinnedCenterAddress = null;
 const MAP_PIN_ADDR_EPS = 0.00012;
 const MAP_TILE_MAX_ZOOM = 19;
 const MAP_DEFAULT_ZOOM = MAP_TILE_MAX_ZOOM;
+const DETAIL_MAP_DEFAULT_ZOOM = MAP_TILE_MAX_ZOOM - 2;
 let mapSearchInFlight = false;
 let mapSearchHintBound = false;
 /** @type {"search" | "point-save"} */
@@ -549,7 +550,7 @@ async function showWalkRouteFromParking(point, parking, ui = {}) {
       detailMap.fitBounds(bounds.pad(0.15), { maxZoom: MAP_TILE_MAX_ZOOM });
     } catch {
       detailWalkFitBounds = null;
-      detailMap.setView([point.lat, point.lon], MAP_DEFAULT_ZOOM);
+      detailMap.setView([point.lat, point.lon], DETAIL_MAP_DEFAULT_ZOOM);
     }
 
     requestAnimationFrame(() => {
@@ -1198,7 +1199,7 @@ function recenterDetailMapToPoint() {
       /* fall through */
     }
   }
-  detailMap.setView([point.lat, point.lon], MAP_DEFAULT_ZOOM);
+  detailMap.setView([point.lat, point.lon], DETAIL_MAP_DEFAULT_ZOOM);
   detailMapMarker?.setLatLng([point.lat, point.lon]);
   detailMapMarker?.openPopup();
 }
@@ -1283,7 +1284,7 @@ function initDetailMap(point) {
     zoomControl: true,
     attributionControl: true,
     scrollWheelZoom: true
-  }).setView([point.lat, point.lon], MAP_DEFAULT_ZOOM);
+  }).setView([point.lat, point.lon], DETAIL_MAP_DEFAULT_ZOOM);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: MAP_TILE_MAX_ZOOM,
     attribution: "&copy; OpenStreetMap"
