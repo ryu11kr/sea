@@ -10,6 +10,8 @@ const APP_SHELL = [
   "./offline.html",
   "./css/styles.css",
   "./js/app.js",
+  "./js/tide-forecast.js",
+  "./js/weather-nav.js",
   "./js/tide-muljje.js",
   "./js/fishing-golden.js",
   "./js/fishing-species.js",
