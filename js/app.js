@@ -34,6 +34,7 @@ import {
   scrubAddressAnnotationSuffixes,
   haversineMeters,
   pointNavTarget,
+  isPcUa,
   openTmapNavigation,
   kakaoMapHref,
   parkingListItemKey,
